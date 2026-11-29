@@ -1,0 +1,287 @@
+-- PeachOrganizer · verificação do schema (somente leitura, não altera nada)
+-- Cole tudo no SQL Editor do Supabase e clique em Run.
+-- Resultado: uma linha por item. Status: FALTA / DIFERENTE / ATENÇÃO / A MAIS / OK
+-- Se aparecer qualquer FALTA ou DIFERENTE, rode o 02_corrigir_schema.sql.
+
+with
+exp_tables(tbl) as (values
+  ('tbl_allowed_users'), ('tbl_users'), ('tbl_user_wallet'), ('tbl_wallet_members'),
+  ('tbl_expenses'), ('tbl_extra_expenses'), ('tbl_receivables'), ('tbl_credit_cards'),
+  ('tbl_credit_card_balances'), ('tbl_credit_card_invoices')
+),
+-- tabela, coluna, tipo, not null, tem default
+exp_cols(tbl, col, typ, nn, has_def) as (values
+  ('tbl_allowed_users', 'id_allowed_user', 'uuid', true, true),
+  ('tbl_allowed_users', 'ds_email', 'text', true, false),
+  ('tbl_allowed_users', 'ds_invite_status', 'text', true, true),
+  ('tbl_users', 'id_user', 'uuid', true, true),
+  ('tbl_users', 'ds_email', 'text', true, false),
+  ('tbl_users', 'ds_name', 'text', false, false),
+  ('tbl_users', 'ds_role', 'text', true, true),
+  ('tbl_user_wallet', 'id_user_wallet', 'uuid', true, true),
+  ('tbl_user_wallet', 'id_user', 'uuid', true, false),
+  ('tbl_user_wallet', 'vl_balance', 'numeric(14,2)', true, true),
+  ('tbl_wallet_members', 'id_wallet_member', 'uuid', true, true),
+  ('tbl_wallet_members', 'id_user_wallet', 'uuid', true, false),
+  ('tbl_wallet_members', 'id_user', 'uuid', true, false),
+  ('tbl_wallet_members', 'ds_permission', 'text', true, true),
+  ('tbl_expenses', 'id_expense', 'uuid', true, true),
+  ('tbl_expenses', 'id_user_wallet', 'uuid', true, false),
+  ('tbl_expenses', 'ds_description', 'text', true, false),
+  ('tbl_expenses', 'vl_amount', 'numeric(14,2)', true, false),
+  ('tbl_expenses', 'vl_day', 'smallint', true, false),
+  ('tbl_extra_expenses', 'id_extra_expense', 'uuid', true, true),
+  ('tbl_extra_expenses', 'id_user_wallet', 'uuid', true, false),
+  ('tbl_extra_expenses', 'ds_description', 'text', true, false),
+  ('tbl_extra_expenses', 'vl_amount', 'numeric(14,2)', true, false),
+  ('tbl_extra_expenses', 'vl_day', 'smallint', true, false),
+  ('tbl_extra_expenses', 'dt_start_month', 'date', true, true),
+  ('tbl_extra_expenses', 'nr_months', 'smallint', false, false),
+  ('tbl_receivables', 'id_receivable', 'uuid', true, true),
+  ('tbl_receivables', 'id_user_wallet', 'uuid', true, false),
+  ('tbl_receivables', 'ds_description', 'text', true, false),
+  ('tbl_receivables', 'vl_amount', 'numeric(14,2)', true, false),
+  ('tbl_receivables', 'vl_day', 'smallint', true, false),
+  ('tbl_receivables', 'dt_start_month', 'date', true, true),
+  ('tbl_receivables', 'nr_months', 'smallint', false, false),
+  ('tbl_credit_cards', 'id_credit_card', 'uuid', true, true),
+  ('tbl_credit_cards', 'id_user_wallet', 'uuid', true, false),
+  ('tbl_credit_cards', 'ds_description', 'text', true, false),
+  ('tbl_credit_cards', 'vl_day', 'smallint', true, true),
+  ('tbl_credit_cards', 'dt_day_closing', 'smallint', true, true),
+  ('tbl_credit_card_balances', 'id_credit_card_balance', 'uuid', true, true),
+  ('tbl_credit_card_balances', 'id_credit_card', 'uuid', true, false),
+  ('tbl_credit_card_balances', 'ds_description', 'text', true, false),
+  ('tbl_credit_card_balances', 'vl_amount', 'numeric(14,2)', true, false),
+  ('tbl_credit_card_balances', 'vl_day', 'smallint', true, false),
+  ('tbl_credit_card_invoices', 'id_credit_card_invoice', 'uuid', true, true),
+  ('tbl_credit_card_invoices', 'id_credit_card', 'uuid', true, false),
+  ('tbl_credit_card_invoices', 'dt_month', 'date', true, false),
+  ('tbl_credit_card_invoices', 'vl_amount', 'numeric(14,2)', true, true)
+  -- dt_created e dt_updated entram abaixo para todas as tabelas
+),
+all_exp_cols as (
+  select * from exp_cols
+  union all
+  select tbl, c, 'timestamp with time zone', true, true
+  from exp_tables cross join (values ('dt_created'), ('dt_updated')) v(c)
+),
+act_tables as (
+  select c.oid, c.relname::text tbl, c.relrowsecurity rls
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relkind = 'r'
+),
+act_cols as (
+  select t.tbl, a.attname::text col, format_type(a.atttypid, a.atttypmod) typ,
+         a.attnotnull nn, pg_get_expr(d.adbin, d.adrelid) def
+  from act_tables t
+  join pg_attribute a on a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped
+  left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+),
+cons as (
+  select t.tbl, k.contype::text contype, k.confdeltype::text deltype, fc.relname::text ref_tbl,
+         (select array_agg(a.attname::text order by a.attname)
+            from unnest(k.conkey) u(n)
+            join pg_attribute a on a.attrelid = k.conrelid and a.attnum = u.n) cols
+  from pg_constraint k
+  join act_tables t on t.oid = k.conrelid
+  left join pg_class fc on fc.oid = k.confrelid
+),
+-- tabela, colunas (ordem alfabética)
+exp_pk(tbl, cols) as (values
+  ('tbl_allowed_users', array['id_allowed_user']), ('tbl_users', array['id_user']),
+  ('tbl_user_wallet', array['id_user_wallet']), ('tbl_wallet_members', array['id_wallet_member']),
+  ('tbl_expenses', array['id_expense']), ('tbl_extra_expenses', array['id_extra_expense']),
+  ('tbl_receivables', array['id_receivable']), ('tbl_credit_cards', array['id_credit_card']),
+  ('tbl_credit_card_balances', array['id_credit_card_balance']),
+  ('tbl_credit_card_invoices', array['id_credit_card_invoice'])
+),
+exp_uq(tbl, cols) as (values
+  ('tbl_allowed_users', array['ds_email']),
+  ('tbl_users', array['ds_email']),
+  ('tbl_user_wallet', array['id_user']),
+  ('tbl_wallet_members', array['id_user', 'id_user_wallet']),
+  ('tbl_credit_card_invoices', array['dt_month', 'id_credit_card'])
+),
+exp_fk(tbl, col, ref_tbl) as (values
+  ('tbl_user_wallet', 'id_user', 'tbl_users'),
+  ('tbl_wallet_members', 'id_user_wallet', 'tbl_user_wallet'),
+  ('tbl_wallet_members', 'id_user', 'tbl_users'),
+  ('tbl_expenses', 'id_user_wallet', 'tbl_user_wallet'),
+  ('tbl_extra_expenses', 'id_user_wallet', 'tbl_user_wallet'),
+  ('tbl_receivables', 'id_user_wallet', 'tbl_user_wallet'),
+  ('tbl_credit_cards', 'id_user_wallet', 'tbl_user_wallet'),
+  ('tbl_credit_card_balances', 'id_credit_card', 'tbl_credit_cards'),
+  ('tbl_credit_card_invoices', 'id_credit_card', 'tbl_credit_cards')
+),
+exp_ck(tbl, col) as (values
+  ('tbl_allowed_users', 'ds_invite_status'), ('tbl_users', 'ds_role'),
+  ('tbl_wallet_members', 'ds_permission'),
+  ('tbl_expenses', 'vl_amount'), ('tbl_expenses', 'vl_day'),
+  ('tbl_extra_expenses', 'vl_amount'), ('tbl_extra_expenses', 'vl_day'),
+  ('tbl_extra_expenses', 'dt_start_month'), ('tbl_extra_expenses', 'nr_months'),
+  ('tbl_receivables', 'vl_amount'), ('tbl_receivables', 'vl_day'),
+  ('tbl_receivables', 'dt_start_month'), ('tbl_receivables', 'nr_months'),
+  ('tbl_credit_cards', 'vl_day'), ('tbl_credit_cards', 'dt_day_closing'),
+  ('tbl_credit_card_balances', 'vl_amount'), ('tbl_credit_card_balances', 'vl_day'),
+  ('tbl_credit_card_invoices', 'dt_month'), ('tbl_credit_card_invoices', 'vl_amount')
+),
+exp_idx(name) as (values
+  ('idx_wallet_members_user'), ('idx_expenses_wallet'), ('idx_extra_expenses_wallet'),
+  ('idx_receivables_wallet'), ('idx_credit_cards_wallet'), ('idx_credit_card_balances_card')
+),
+checks(categoria, item, status, detalhe) as (
+  -- extensão e função
+  select '1 extensão', 'pgcrypto',
+         case when exists (select 1 from pg_extension where extname = 'pgcrypto') then 'OK' else 'FALTA' end,
+         'usada por gen_random_uuid()'
+  union all
+  select '2 função', 'fn_set_dt_updated()',
+         case when exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                           where n.nspname = 'public' and p.proname = 'fn_set_dt_updated') then 'OK' else 'FALTA' end,
+         'atualiza dt_updated em todo UPDATE'
+  -- tabelas
+  union all
+  select '3 tabela', e.tbl,
+         case when t.tbl is null then 'FALTA' else 'OK' end,
+         case when t.tbl is null then 'tabela não existe' else '' end
+  from exp_tables e left join act_tables t using (tbl)
+  -- colunas esperadas
+  union all
+  select '4 coluna', e.tbl || '.' || e.col,
+         case
+           when a.col is null then 'FALTA'
+           when a.typ <> e.typ or a.nn <> e.nn or (e.has_def and a.def is null) then 'DIFERENTE'
+           else 'OK'
+         end,
+         case
+           when a.col is null then 'esperado: ' || e.typ || case when e.nn then ' not null' else '' end
+           else concat_ws('; ',
+             case when a.typ <> e.typ then 'tipo ' || a.typ || ', esperado ' || e.typ end,
+             case when a.nn <> e.nn then case when e.nn then 'aceita nulo, esperado not null' else 'é not null, esperado aceitar nulo' end end,
+             case when e.has_def and a.def is null then 'sem default' end)
+         end
+  from all_exp_cols e left join act_cols a on a.tbl = e.tbl and a.col = e.col
+  where exists (select 1 from act_tables t where t.tbl = e.tbl)
+  -- colunas que sobraram de versões antigas
+  union all
+  select '5 coluna a mais', a.tbl || '.' || a.col,
+         case when a.nn and a.def is null then 'DIFERENTE' else 'A MAIS' end,
+         case when a.nn and a.def is null
+              then 'not null sem default: o app não envia essa coluna e os INSERTs vão falhar'
+              else 'não é usada pelo app (pode ficar, não atrapalha)' end
+  from act_cols a
+  where a.tbl in (select tbl from exp_tables)
+    and not exists (select 1 from all_exp_cols e where e.tbl = a.tbl and e.col = a.col)
+  -- chaves primárias
+  union all
+  select '6 chave primária', e.tbl || ' (' || array_to_string(e.cols, ', ') || ')',
+         case when exists (select 1 from cons c where c.tbl = e.tbl and c.contype = 'p' and c.cols = e.cols)
+              then 'OK' else 'FALTA' end, ''
+  from exp_pk e where exists (select 1 from act_tables t where t.tbl = e.tbl)
+  -- unique (o login usa upsert em tbl_users.ds_email e as faturas em id_credit_card+dt_month)
+  union all
+  select '7 unique', e.tbl || ' (' || array_to_string(e.cols, ', ') || ')',
+         case when exists (select 1 from cons c where c.tbl = e.tbl and c.contype in ('u', 'p') and c.cols = e.cols)
+                or exists (select 1 from pg_index i join act_tables t on t.oid = i.indrelid
+                           where t.tbl = e.tbl and i.indisunique and i.indpred is null
+                             and (select array_agg(a.attname::text order by a.attname)
+                                    from unnest(i.indkey::int2[]) u(n)
+                                    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = u.n) = e.cols)
+              then 'OK' else 'FALTA' end, ''
+  from exp_uq e where exists (select 1 from act_tables t where t.tbl = e.tbl)
+  -- chaves estrangeiras (precisam ser ON DELETE CASCADE: apagar cartão apaga recorrentes e faturas)
+  union all
+  select '8 chave estrangeira', e.tbl || '.' || e.col || ' → ' || e.ref_tbl,
+         case
+           when exists (select 1 from cons c where c.tbl = e.tbl and c.contype = 'f' and c.cols = array[e.col]
+                          and c.ref_tbl = e.ref_tbl and c.deltype = 'c') then 'OK'
+           when exists (select 1 from cons c where c.tbl = e.tbl and c.contype = 'f' and c.cols = array[e.col]) then 'DIFERENTE'
+           else 'FALTA'
+         end,
+         case
+           when exists (select 1 from cons c where c.tbl = e.tbl and c.contype = 'f' and c.cols = array[e.col]
+                          and c.ref_tbl = e.ref_tbl and c.deltype = 'c') then 'on delete cascade'
+           when exists (select 1 from cons c where c.tbl = e.tbl and c.contype = 'f' and c.cols = array[e.col])
+             then 'existe, mas sem ON DELETE CASCADE (ou aponta para outra tabela)'
+           else 'esperado on delete cascade'
+         end
+  from exp_fk e where exists (select 1 from act_tables t where t.tbl = e.tbl)
+  -- checks
+  union all
+  select '9 check', e.tbl || '.' || e.col,
+         case when exists (select 1 from cons c where c.tbl = e.tbl and c.contype = 'c' and e.col = any (c.cols))
+              then 'OK' else 'FALTA' end, ''
+  from exp_ck e where exists (select 1 from act_cols a where a.tbl = e.tbl and a.col = e.col)
+  -- índices
+  union all
+  select '10 índice', e.name,
+         case when to_regclass('public.' || e.name) is not null then 'OK' else 'FALTA' end, ''
+  from exp_idx e
+  -- triggers de dt_updated
+  union all
+  select '11 trigger', 'trg_' || e.tbl || '_dt_updated',
+         case when exists (select 1 from pg_trigger g join act_tables t on t.oid = g.tgrelid
+                           join pg_proc p on p.oid = g.tgfoid
+                           where t.tbl = e.tbl and not g.tgisinternal and p.proname = 'fn_set_dt_updated')
+              then 'OK' else 'FALTA' end, 'before update → fn_set_dt_updated()'
+  from exp_tables e where exists (select 1 from act_tables t where t.tbl = e.tbl)
+  -- RLS ligado e sem políticas (o app usa só a service role)
+  union all
+  select '12 RLS', t.tbl,
+         case when not t.rls then 'FALTA'
+              when exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t.tbl) then 'ATENÇÃO'
+              else 'OK' end,
+         case when not t.rls then 'RLS desligado: a chave anon consegue ler a tabela'
+              when exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = t.tbl)
+                then 'tem políticas: ' || (select string_agg(p.policyname, ', ') from pg_policies p
+                                            where p.schemaname = 'public' and p.tablename = t.tbl)
+                     || ' (o schema espera nenhuma; confira se não liberam acesso público)'
+              else 'ligado, sem políticas' end
+  from act_tables t where t.tbl in (select tbl from exp_tables)
+  -- primeiro acesso: precisa existir alguém liberado e admin
+  union all
+  select '13 dados', 'admin liberado no login',
+         case when x.n is null then 'FALTA' when x.n > 0 then 'OK' else 'FALTA' end,
+         case when x.n is null then 'tabelas de acesso incompletas'
+              when x.n > 0 then x.emails
+              else 'nenhum e-mail com ds_invite_status = accepted e ds_role = admin' end
+  from (
+    select
+      case when (select count(*) from act_cols a
+                 where (a.tbl, a.col) in (('tbl_allowed_users', 'ds_email'), ('tbl_allowed_users', 'ds_invite_status'),
+                                          ('tbl_users', 'ds_email'), ('tbl_users', 'ds_role'))) = 4
+        then (xpath('/row/n/text()', query_to_xml(
+               'select count(*) as n from tbl_allowed_users a join tbl_users u on u.ds_email = a.ds_email
+                where a.ds_invite_status = ''accepted'' and u.ds_role = ''admin''', false, true, '')))[1]::text::int
+      end as n,
+      case when (select count(*) from act_cols a
+                 where (a.tbl, a.col) in (('tbl_allowed_users', 'ds_email'), ('tbl_allowed_users', 'ds_invite_status'),
+                                          ('tbl_users', 'ds_email'), ('tbl_users', 'ds_role'))) = 4
+        then (xpath('/row/e/text()', query_to_xml(
+               'select string_agg(a.ds_email, '', '') as e from tbl_allowed_users a join tbl_users u on u.ds_email = a.ds_email
+                where a.ds_invite_status = ''accepted'' and u.ds_role = ''admin''', false, true, '')))[1]::text
+      end as emails
+  ) x
+)
+select status, categoria, item, detalhe
+from (
+  select
+    'RESUMO' as status,
+    '0 resumo' as categoria,
+    case when count(*) filter (where status in ('FALTA', 'DIFERENTE')) > 0
+         then 'PRECISA ATUALIZAR: rode o 02_corrigir_schema.sql'
+         when count(*) filter (where status = 'ATENÇÃO') > 0
+         then 'Banco atualizado, mas confira as linhas ATENÇÃO'
+         else 'Banco atualizado, não precisa rodar nada' end as item,
+    count(*) filter (where status = 'FALTA') || ' falta(m), '
+      || count(*) filter (where status = 'DIFERENTE') || ' diferente(s), '
+      || count(*) filter (where status = 'ATENÇÃO') || ' atenção, '
+      || count(*) filter (where status = 'OK') || ' ok' as detalhe
+  from checks
+  union all
+  select status, categoria, item, detalhe from checks
+) r
+order by
+  case status when 'RESUMO' then 0 when 'FALTA' then 1 when 'DIFERENTE' then 2 when 'ATENÇÃO' then 3 when 'A MAIS' then 4 else 5 end,
+  split_part(categoria, ' ', 1)::int, item;
