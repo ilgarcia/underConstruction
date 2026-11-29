@@ -4,3 +4,6 @@ export interface CategoryFormProps {
    */
   idUserWallet?: string;
 }
+
+/** Which part of the card the modal shows below its settings. */
+export type CardView = "invoices" | "recurring";

@@ -64,7 +64,9 @@ export function TransactionManager<
   manager,
   withFrequency = false,
   onSubmit,
-  onEditChange
+  onEditChange,
+  rowActions,
+  isRowMuted,
 }: TransactionManagerProps<T, K>) {
   const {
     items,
@@ -245,6 +247,8 @@ export function TransactionManager<
         onDeleteBatch={handleDelete}
         onUndo={handleUndo}
         onEdit={handleRowClick}
+        rowActions={rowActions}
+        isRowMuted={isRowMuted}
         highlightedId={editItem?.[idKey]}
         showConfirmation={false}
         enableUndo={true}

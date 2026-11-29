@@ -9,6 +9,7 @@ import {
   useCreditCardInit,
   useCreditCardInvoices,
   useCardCharges,
+  useExpensePaymentList,
 } from "@/hooks";
 import {
   ComposedChart,
@@ -105,6 +106,7 @@ export function CashFlowChart() {
   const { creditCards } = useCreditCardInit(wallet?.id_user_wallet);
   const { invoices } = useCreditCardInvoices(wallet?.id_user_wallet);
   const creditCardBalances = useCardCharges(wallet?.id_user_wallet);
+  const { payments: expensePayments } = useExpensePaymentList(wallet?.id_user_wallet);
 
   const daily = useMemo(
     () =>
@@ -118,6 +120,7 @@ export function CashFlowChart() {
         creditCards,
         creditCardBalances,
         invoices,
+        expensePayments,
       }),
     [
       range,
@@ -129,6 +132,7 @@ export function CashFlowChart() {
       creditCards,
       creditCardBalances,
       invoices,
+      expensePayments,
     ],
   );
 

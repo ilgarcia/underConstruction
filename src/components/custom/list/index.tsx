@@ -40,6 +40,8 @@ export function CustomList<T>({
   enableUndo = false,
   onRowClick,
   onEdit,
+  rowActions,
+  isRowMuted,
   highlightedId,
   pageSize = 5,
   className,
@@ -67,6 +69,8 @@ export function CustomList<T>({
   const paginatedItems = visibleItems.slice(startIndex, startIndex + pageSize);
 
   const canDelete = !!onDeleteBatch;
+  const hasActions = !!onEdit || !!rowActions;
+  const colSpan = columns.length + (canDelete ? 1 : 0) + (hasActions ? 1 : 0);
 
   const toggleSelectAll = () => {
     if (selectedIds.size === paginatedItems.length) {
@@ -190,14 +194,14 @@ export function CustomList<T>({
                     {col.header}
                   </TableHead>
                 ))}
-                {onEdit && <TableHead className="w-[40px] py-1.5" />}
+                {hasActions && <TableHead className="w-[40px] py-1.5" />}
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
                 <TableRow className="h-[200px]">
                   <TableCell
-                    colSpan={columns.length + (canDelete ? 1 : 0) + (onEdit ? 1 : 0)}
+                    colSpan={colSpan}
                     className="text-center text-muted-foreground"
                   >
                     Carregando...
@@ -206,7 +210,7 @@ export function CustomList<T>({
               ) : totalItems === 0 ? (
                 <TableRow className="h-[200px]">
                   <TableCell
-                    colSpan={columns.length + (canDelete ? 1 : 0) + (onEdit ? 1 : 0)}
+                    colSpan={colSpan}
                     className="text-center text-muted-foreground"
                   >
                     {emptyMessage}
@@ -217,6 +221,7 @@ export function CustomList<T>({
                   {paginatedItems.map((item, rowIdx) => {
                     const id = String(item[idKey]);
                     const isHighlighted = id === highlightedId;
+                    const isMuted = isRowMuted?.(item) ?? false;
 
                     return (
                       <TableRow
@@ -239,22 +244,31 @@ export function CustomList<T>({
                           </TableCell>
                         )}
                         {columns.map((col, colIdx) => (
-                          <TableCell key={colIdx} className={cn(col.className, "py-1.5")}>
+                          <TableCell
+                            key={colIdx}
+                            className={cn(col.className, "py-1.5", isMuted && "opacity-50")}
+                          >
                             {col.render(item)}
                           </TableCell>
                         ))}
-                        {onEdit && (
-                          <TableCell className="w-[40px] px-2 py-1.5 text-right">
-                            <ActionButton
-                              icon={<Pencil className="h-3 w-3" />}
-                              variant="outline"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onEdit(item);
-                              }}
-                              className="h-6 w-6 text-muted-foreground hover:text-foreground"
-                              title="Editar"
-                            />
+                        {hasActions && (
+                          <TableCell
+                            className="w-[40px] px-2 py-1.5 text-right"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="flex items-center justify-end gap-1.5">
+                              {rowActions?.(item)}
+                              {onEdit && (
+                                <ActionButton
+                                  icon={<Pencil className="h-3 w-3" />}
+                                  variant="outline"
+                                  onClick={() => onEdit(item)}
+                                  className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                                  title="Editar"
+                                  aria-label="Editar"
+                                />
+                              )}
+                            </div>
                           </TableCell>
                         )}
                       </TableRow>
@@ -263,7 +277,7 @@ export function CustomList<T>({
                   {/* Empty rows to maintain height */}
                   {Array.from({ length: Math.max(0, pageSize - paginatedItems.length) }).map((_, idx) => (
                     <TableRow key={`empty-${idx}`} className="h-8 border-none hover:bg-transparent">
-                      <TableCell colSpan={columns.length + (canDelete ? 1 : 0) + (onEdit ? 1 : 0)} />
+                      <TableCell colSpan={colSpan} />
                     </TableRow>
                   ))}
                 </>

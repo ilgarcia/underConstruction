@@ -59,6 +59,7 @@ npm install
    ```
 
 3. Run the whole file in the Supabase **SQL Editor**.
+4. Then run the next migrations in order (`0002_expense_payments.sql`, ...).
 
 Row Level Security is enabled on every table with no policies, so the public anon key can't
 read or write anything. All data access goes through the Next.js API routes, which use the

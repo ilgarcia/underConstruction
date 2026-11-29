@@ -21,7 +21,7 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 1. Tabelas que não existem (definição completa, igual à migration 0001)
+-- 1. Tabelas que não existem (definição completa, igual às migrations 0001 e 0002)
 -- ---------------------------------------------------------------------------
 
 create table if not exists tbl_allowed_users (
@@ -126,6 +126,17 @@ create table if not exists tbl_credit_card_invoices (
   unique (id_credit_card, dt_month)
 );
 
+-- Igual à migration 0002: uma linha por conta fixa paga em um mês de referência
+create table if not exists tbl_expense_payments (
+  id_expense_payment uuid primary key default gen_random_uuid(),
+  id_expense uuid not null references tbl_expenses (id_expense) on delete cascade,
+  dt_month date not null check (extract(day from dt_month) = 1),
+  dt_paid date not null default current_date,
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now(),
+  unique (id_expense, dt_month)
+);
+
 -- ---------------------------------------------------------------------------
 -- 2. Tabelas que já existiam: colunas, chaves, checks
 -- ---------------------------------------------------------------------------
@@ -142,7 +153,7 @@ declare
   v_tables text[] := array[
     'tbl_allowed_users', 'tbl_users', 'tbl_user_wallet', 'tbl_wallet_members',
     'tbl_expenses', 'tbl_extra_expenses', 'tbl_receivables', 'tbl_credit_cards',
-    'tbl_credit_card_balances', 'tbl_credit_card_invoices'
+    'tbl_credit_card_balances', 'tbl_credit_card_invoices', 'tbl_expense_payments'
   ];
   t text;
 begin
@@ -195,7 +206,11 @@ begin
       ('tbl_credit_card_invoices', 'id_credit_card_invoice', 'uuid', true, 'gen_random_uuid()'),
       ('tbl_credit_card_invoices', 'id_credit_card', 'uuid', true, null),
       ('tbl_credit_card_invoices', 'dt_month', 'date', true, null),
-      ('tbl_credit_card_invoices', 'vl_amount', 'numeric(14,2)', true, '0')
+      ('tbl_credit_card_invoices', 'vl_amount', 'numeric(14,2)', true, '0'),
+      ('tbl_expense_payments', 'id_expense_payment', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_expense_payments', 'id_expense', 'uuid', true, null),
+      ('tbl_expense_payments', 'dt_month', 'date', true, null),
+      ('tbl_expense_payments', 'dt_paid', 'date', true, 'current_date')
     ) v(tbl, col, typ, nn, def)
     union all
     select t2, c, 'timestamp with time zone', true, 'now()'
@@ -255,7 +270,8 @@ begin
       and a.attname not in (
         'id_allowed_user', 'id_user', 'id_user_wallet', 'id_wallet_member', 'id_expense',
         'id_extra_expense', 'id_receivable', 'id_credit_card', 'id_credit_card_balance',
-        'id_credit_card_invoice', 'ds_email', 'ds_description', 'vl_amount', 'vl_day', 'dt_month'
+        'id_credit_card_invoice', 'id_expense_payment', 'ds_email', 'ds_description',
+        'vl_amount', 'vl_day', 'dt_month'
       )
   loop
     execute format('alter table %I alter column %I drop not null', r.tbl, r.col);
@@ -270,7 +286,8 @@ begin
       when 'tbl_expenses' then 'id_expense' when 'tbl_extra_expenses' then 'id_extra_expense'
       when 'tbl_receivables' then 'id_receivable' when 'tbl_credit_cards' then 'id_credit_card'
       when 'tbl_credit_card_balances' then 'id_credit_card_balance'
-      when 'tbl_credit_card_invoices' then 'id_credit_card_invoice' end;
+      when 'tbl_credit_card_invoices' then 'id_credit_card_invoice'
+      when 'tbl_expense_payments' then 'id_expense_payment' end;
     if not exists (select 1 from pg_constraint
                    where conrelid = ('public.' || t)::regclass and contype = 'p') then
       begin
@@ -282,14 +299,16 @@ begin
     end if;
   end loop;
 
-  -- 2d. Unique (o login faz upsert por ds_email; as faturas, por cartão + mês)
+  -- 2d. Unique (o login faz upsert por ds_email; as faturas, por cartão + mês;
+  --     os pagamentos de contas fixas, por conta + mês)
   for r in
     select * from (values
       ('tbl_allowed_users', array['ds_email']),
       ('tbl_users', array['ds_email']),
       ('tbl_user_wallet', array['id_user']),
       ('tbl_wallet_members', array['id_user_wallet', 'id_user']),
-      ('tbl_credit_card_invoices', array['id_credit_card', 'dt_month'])
+      ('tbl_credit_card_invoices', array['id_credit_card', 'dt_month']),
+      ('tbl_expense_payments', array['id_expense', 'dt_month'])
     ) v(tbl, cols)
   loop
     if not exists (
@@ -323,7 +342,8 @@ begin
       ('tbl_receivables', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
       ('tbl_credit_cards', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
       ('tbl_credit_card_balances', 'id_credit_card', 'tbl_credit_cards', 'id_credit_card'),
-      ('tbl_credit_card_invoices', 'id_credit_card', 'tbl_credit_cards', 'id_credit_card')
+      ('tbl_credit_card_invoices', 'id_credit_card', 'tbl_credit_cards', 'id_credit_card'),
+      ('tbl_expense_payments', 'id_expense', 'tbl_expenses', 'id_expense')
     ) v(tbl, col, ref_tbl, ref_col)
   loop
     if not exists (
@@ -378,7 +398,8 @@ begin
       ('tbl_credit_card_balances', 'vl_amount', 'vl_amount >= 0'),
       ('tbl_credit_card_balances', 'vl_day', 'vl_day between 1 and 31'),
       ('tbl_credit_card_invoices', 'dt_month', 'extract(day from dt_month) = 1'),
-      ('tbl_credit_card_invoices', 'vl_amount', 'vl_amount >= 0')
+      ('tbl_credit_card_invoices', 'vl_amount', 'vl_amount >= 0'),
+      ('tbl_expense_payments', 'dt_month', 'extract(day from dt_month) = 1')
     ) v(tbl, col, expr)
   loop
     if not exists (
@@ -412,7 +433,7 @@ begin
   foreach t in array array[
     'tbl_allowed_users', 'tbl_users', 'tbl_user_wallet', 'tbl_wallet_members',
     'tbl_expenses', 'tbl_extra_expenses', 'tbl_receivables', 'tbl_credit_cards',
-    'tbl_credit_card_balances', 'tbl_credit_card_invoices'
+    'tbl_credit_card_balances', 'tbl_credit_card_invoices', 'tbl_expense_payments'
   ]
   loop
     execute format(

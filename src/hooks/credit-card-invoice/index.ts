@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { requestJson } from "@/lib/api-client";
 import { cashFlowKeys } from "@/lib/query-keys";
-import { getUpcomingInvoices } from "@/helpers/invoice";
+import { getPendingRecurring, getUpcomingInvoices, isInvoiceClosed } from "@/helpers/invoice";
 import { useCashFlowList, useCashFlowMutation } from "@/hooks/cash-flow";
 import type { CreditCardRecord } from "@/hooks/credit-card/types";
 import type { CreditCardBalanceRecord } from "@/hooks/credit-card-balance/types";
@@ -85,13 +85,20 @@ function useCardInvoiceSchedule(idUserWallet: string | undefined): UseCardInvoic
 
   const getSchedule = useCallback(
     (card: CreditCardRecord, count: number): InvoiceRow[] => {
-      const recurring = charges
-        .filter((c) => c.id_credit_card === card.id_credit_card)
-        .reduce((sum, c) => sum + Number(c.vl_amount), 0);
+      const cardCharges = charges.filter((c) => c.id_credit_card === card.id_credit_card);
 
       return getUpcomingInvoices(card.vl_day, today, count).map(({ monthKey, dueDate }) => {
         const launched = getInvoiceAmount(card.id_credit_card, monthKey);
-        return { monthKey, dueDate, launched, recurring, total: launched + recurring };
+        // Charges whose day already passed are already in the launched amount
+        const recurring = getPendingRecurring(
+          cardCharges,
+          monthKey,
+          card.dt_day_closing,
+          card.vl_day,
+          today,
+        );
+        const closed = isInvoiceClosed(monthKey, card.dt_day_closing, card.vl_day, today);
+        return { monthKey, dueDate, launched, recurring, total: launched + recurring, closed };
       });
     },
     [charges, getInvoiceAmount, today],

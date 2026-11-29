@@ -7,7 +7,7 @@ with
 exp_tables(tbl) as (values
   ('tbl_allowed_users'), ('tbl_users'), ('tbl_user_wallet'), ('tbl_wallet_members'),
   ('tbl_expenses'), ('tbl_extra_expenses'), ('tbl_receivables'), ('tbl_credit_cards'),
-  ('tbl_credit_card_balances'), ('tbl_credit_card_invoices')
+  ('tbl_credit_card_balances'), ('tbl_credit_card_invoices'), ('tbl_expense_payments')
 ),
 -- tabela, coluna, tipo, not null, tem default
 exp_cols(tbl, col, typ, nn, has_def) as (values
@@ -57,7 +57,11 @@ exp_cols(tbl, col, typ, nn, has_def) as (values
   ('tbl_credit_card_invoices', 'id_credit_card_invoice', 'uuid', true, true),
   ('tbl_credit_card_invoices', 'id_credit_card', 'uuid', true, false),
   ('tbl_credit_card_invoices', 'dt_month', 'date', true, false),
-  ('tbl_credit_card_invoices', 'vl_amount', 'numeric(14,2)', true, true)
+  ('tbl_credit_card_invoices', 'vl_amount', 'numeric(14,2)', true, true),
+  ('tbl_expense_payments', 'id_expense_payment', 'uuid', true, true),
+  ('tbl_expense_payments', 'id_expense', 'uuid', true, false),
+  ('tbl_expense_payments', 'dt_month', 'date', true, false),
+  ('tbl_expense_payments', 'dt_paid', 'date', true, true)
   -- dt_created e dt_updated entram abaixo para todas as tabelas
 ),
 all_exp_cols as (
@@ -94,14 +98,16 @@ exp_pk(tbl, cols) as (values
   ('tbl_expenses', array['id_expense']), ('tbl_extra_expenses', array['id_extra_expense']),
   ('tbl_receivables', array['id_receivable']), ('tbl_credit_cards', array['id_credit_card']),
   ('tbl_credit_card_balances', array['id_credit_card_balance']),
-  ('tbl_credit_card_invoices', array['id_credit_card_invoice'])
+  ('tbl_credit_card_invoices', array['id_credit_card_invoice']),
+  ('tbl_expense_payments', array['id_expense_payment'])
 ),
 exp_uq(tbl, cols) as (values
   ('tbl_allowed_users', array['ds_email']),
   ('tbl_users', array['ds_email']),
   ('tbl_user_wallet', array['id_user']),
   ('tbl_wallet_members', array['id_user', 'id_user_wallet']),
-  ('tbl_credit_card_invoices', array['dt_month', 'id_credit_card'])
+  ('tbl_credit_card_invoices', array['dt_month', 'id_credit_card']),
+  ('tbl_expense_payments', array['dt_month', 'id_expense'])
 ),
 exp_fk(tbl, col, ref_tbl) as (values
   ('tbl_user_wallet', 'id_user', 'tbl_users'),
@@ -112,7 +118,8 @@ exp_fk(tbl, col, ref_tbl) as (values
   ('tbl_receivables', 'id_user_wallet', 'tbl_user_wallet'),
   ('tbl_credit_cards', 'id_user_wallet', 'tbl_user_wallet'),
   ('tbl_credit_card_balances', 'id_credit_card', 'tbl_credit_cards'),
-  ('tbl_credit_card_invoices', 'id_credit_card', 'tbl_credit_cards')
+  ('tbl_credit_card_invoices', 'id_credit_card', 'tbl_credit_cards'),
+  ('tbl_expense_payments', 'id_expense', 'tbl_expenses')
 ),
 exp_ck(tbl, col) as (values
   ('tbl_allowed_users', 'ds_invite_status'), ('tbl_users', 'ds_role'),
@@ -124,7 +131,8 @@ exp_ck(tbl, col) as (values
   ('tbl_receivables', 'dt_start_month'), ('tbl_receivables', 'nr_months'),
   ('tbl_credit_cards', 'vl_day'), ('tbl_credit_cards', 'dt_day_closing'),
   ('tbl_credit_card_balances', 'vl_amount'), ('tbl_credit_card_balances', 'vl_day'),
-  ('tbl_credit_card_invoices', 'dt_month'), ('tbl_credit_card_invoices', 'vl_amount')
+  ('tbl_credit_card_invoices', 'dt_month'), ('tbl_credit_card_invoices', 'vl_amount'),
+  ('tbl_expense_payments', 'dt_month')
 ),
 exp_idx(name) as (values
   ('idx_wallet_members_user'), ('idx_expenses_wallet'), ('idx_extra_expenses_wallet'),
@@ -179,7 +187,8 @@ checks(categoria, item, status, detalhe) as (
          case when exists (select 1 from cons c where c.tbl = e.tbl and c.contype = 'p' and c.cols = e.cols)
               then 'OK' else 'FALTA' end, ''
   from exp_pk e where exists (select 1 from act_tables t where t.tbl = e.tbl)
-  -- unique (o login usa upsert em tbl_users.ds_email e as faturas em id_credit_card+dt_month)
+  -- unique (o login usa upsert em tbl_users.ds_email, as faturas em id_credit_card+dt_month
+  -- e os pagamentos de contas fixas em id_expense+dt_month)
   union all
   select '7 unique', e.tbl || ' (' || array_to_string(e.cols, ', ') || ')',
          case when exists (select 1 from cons c where c.tbl = e.tbl and c.contype in ('u', 'p') and c.cols = e.cols)
