@@ -13,12 +13,14 @@ import {
   toMonthKey,
   type MonthlyFrequency,
 } from "@/helpers/month";
+import { summarizeMonthExpenses } from "@/helpers/expense-payment";
 import { AutoSaveInput } from "@/components/custom";
 import {
   useWalletInit,
   useWalletUpdate,
   useReceivableList,
   useExpensesList,
+  useExpensePaymentList,
   useExtraExpenseList,
   useCreditCardInit,
   useCardInvoiceSchedule,
@@ -78,7 +80,8 @@ export function SummaryCards({ openPanel, onToggle }: SummaryCardsProps) {
   const idUserWallet = wallet?.id_user_wallet;
   const { updateBalance } = useWalletUpdate();
   const { receivables } = useReceivableList(idUserWallet);
-  const { totalSum: totalExpenses } = useExpensesList(idUserWallet);
+  const { expenses } = useExpensesList(idUserWallet);
+  const { payments: expensePayments } = useExpensePaymentList(idUserWallet);
   const { extraExpenses } = useExtraExpenseList(idUserWallet);
   const { creditCards } = useCreditCardInit(idUserWallet);
   const { getSchedule, saveInvoice } = useCardInvoiceSchedule(idUserWallet);
@@ -92,6 +95,8 @@ export function SummaryCards({ openPanel, onToggle }: SummaryCardsProps) {
       .reduce((sum, i) => sum + Number(i.vl_amount), 0);
   const totalReceivables = sumActive(receivables);
   const totalExtras = sumActive(extraExpenses);
+  // Fixed bills of this month: still to pay vs. marked as paid (or whose day already passed)
+  const fixedBills = summarizeMonthExpenses(expenses, expensePayments, today);
 
   // Next invoice of each card (the first one due today or later)
   const nextInvoices = creditCards.map((card) => ({ card, invoice: getSchedule(card, 1)[0] }));
@@ -168,9 +173,13 @@ export function SummaryCards({ openPanel, onToggle }: SummaryCardsProps) {
 
       <Tile active={openPanel === "expenses"}>
         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Contas fixas · mês
+          Contas fixas · {monthShort}
         </span>
-        <span className="font-mono text-xl font-bold">− {formatCurrency(totalExpenses ?? 0)}</span>
+        <span className="font-mono text-xl font-bold">− {formatCurrency(fixedBills.pending)}</span>
+        <span className="text-xs text-muted-foreground">
+          Falta pagar · já pago{" "}
+          <span className="font-mono text-success">{formatCurrency(fixedBills.paid)}</span>
+        </span>
         <ToggleButton
           panel="expenses"
           label="Ver contas"

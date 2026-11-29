@@ -54,7 +54,8 @@ const card: CreditCardRecord = {
   id_credit_card: "card",
   ds_description: "Cartão",
   vl_day: 7,
-  dt_day_closing: 30,
+  // The November invoice closes on Tuesday the 3rd, still open on the start date
+  dt_day_closing: 3,
 };
 
 const cardBalance: CreditCardBalanceRecord = {
@@ -63,7 +64,8 @@ const cardBalance: CreditCardBalanceRecord = {
   id_credit_card: "card",
   ds_description: "Streaming",
   vl_amount: 50,
-  vl_day: 7,
+  // Hits the November invoice on the 3rd, after the start date
+  vl_day: 3,
 };
 
 const invoice: CreditCardInvoiceRecord = {
@@ -124,6 +126,19 @@ describe("simulateCashFlow", () => {
     expect(balanceOn(daily, 30)).toBe(4800);
   });
 
+  it("skips a fixed expense only in the month it was marked as paid", () => {
+    const daily = simulateCashFlow({
+      ...emptyInput,
+      days: daysUntilEndOfMonth(startDate, 1),
+      expenses: [expense({ vl_amount: 1200, vl_day: 10 })],
+      expensePayments: [{ id_expense: "e", dt_month: "2026-11-01" }],
+    });
+
+    expect(balanceOn(daily, 10)).toBe(1000);
+    // December: no payment recorded, so it is discounted again
+    expect(daily[daily.length - 1].value).toBe(-200);
+  });
+
   it("moves day 31 to the last day of a 30-day month", () => {
     const daily = simulateCashFlow({
       ...emptyInput,
@@ -170,6 +185,28 @@ describe("simulateCashFlow", () => {
       creditCardBalances: [cardBalance],
     });
     expect(balanceOn(daily, 9)).toBe(950);
+  });
+
+  it("skips recurring charges on an invoice that already closed", () => {
+    const daily = simulateCashFlow({
+      ...emptyInput,
+      // The November invoice closed on 30 Oct, so the launched amount already has them
+      creditCards: [{ ...card, dt_day_closing: 30 }],
+      creditCardBalances: [cardBalance],
+      invoices: [invoice],
+    });
+    expect(balanceOn(daily, 9)).toBe(200);
+  });
+
+  it("skips a recurring charge whose day already passed on the open invoice", () => {
+    const daily = simulateCashFlow({
+      ...emptyInput,
+      // The day-1 charge hit the open November invoice before the start date
+      creditCards: [card],
+      creditCardBalances: [{ ...cardBalance, vl_day: 1 }],
+      invoices: [invoice],
+    });
+    expect(balanceOn(daily, 9)).toBe(200);
   });
 
   it("rounds the projected balance", () => {

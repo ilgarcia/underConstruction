@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { MonthlyFrequency } from "@/helpers/month";
 import type { TransactionData } from "./schema";
 
@@ -53,4 +54,8 @@ export interface TransactionManagerProps<
   withFrequency?: boolean;
   onSubmit?: (data: TransactionData) => void;
   onEditChange?: EditChangeHandler<T>;
+  /** Extra controls in each row of the list, before the edit button. */
+  rowActions?: (item: T) => ReactNode;
+  /** Dims a row of the list (e.g. a bill already paid this month). */
+  isRowMuted?: (item: T) => boolean;
 }

@@ -7,7 +7,8 @@ import type {
   CreditCardBalanceRecord,
 } from "@/hooks";
 import { formatDateShort, toYMD } from "@/helpers/date";
-import { dayInMonth, getUpcomingInvoices } from "@/helpers/invoice";
+import { dayInMonth, getPendingRecurring, getUpcomingInvoices } from "@/helpers/invoice";
+import { filterUnpaidExpenses, type ExpensePaymentRef } from "@/helpers/expense-payment";
 import { formatMonthShort, isActiveInMonth, toMonthKey } from "@/helpers/month";
 import type { ChartDataPoint, DailyBalance, MonthlyDataPoint } from "./types";
 
@@ -21,6 +22,8 @@ interface SimulationInput {
   creditCards: CreditCardRecord[];
   creditCardBalances: CreditCardBalanceRecord[];
   invoices: CreditCardInvoiceRecord[];
+  /** Fixed bills already paid, by reference month: skipped in that month only. */
+  expensePayments?: ExpensePaymentRef[];
 }
 
 interface DayItem {
@@ -36,9 +39,10 @@ function sumOnDay<T extends DayItem>(items: T[], date: Date): number {
 }
 
 /**
- * Projects the wallet balance day by day. Fixed bills repeat every month; receivables and extra
- * expenses follow their frequency; each card invoice (launched amount + recurring charges) is paid
- * on its due date, moved to Monday on weekends.
+ * Projects the wallet balance day by day. Fixed bills repeat every month, except in a month they
+ * were marked as paid; receivables and extra expenses follow their frequency; each card invoice
+ * (launched amount + the recurring charges whose day has not passed yet) is paid on its due date,
+ * moved to Monday on weekends.
  */
 function simulateCashFlow({
   startDate,
@@ -50,6 +54,7 @@ function simulateCashFlow({
   creditCards,
   creditCardBalances,
   invoices,
+  expensePayments = [],
 }: SimulationInput): DailyBalance[] {
   const result: DailyBalance[] = [];
   let balance = initialBalance;
@@ -58,16 +63,23 @@ function simulateCashFlow({
   // Amount to pay on each date, across every card
   const payments = new Map<string, number>();
   for (const card of creditCards) {
-    const recurring = creditCardBalances
-      .filter((b) => b.id_credit_card === card.id_credit_card)
-      .reduce((sum, b) => sum + Number(b.vl_amount), 0);
+    const cardCharges = creditCardBalances.filter((b) => b.id_credit_card === card.id_credit_card);
 
     for (const { monthKey, dueDate } of getUpcomingInvoices(card.vl_day, startDate, monthsAhead)) {
       const launched = invoices.find(
         (i) => i.id_credit_card === card.id_credit_card && i.dt_month === monthKey,
       );
       const key = toYMD(dueDate);
-      payments.set(key, (payments.get(key) ?? 0) + Number(launched?.vl_amount ?? 0) + recurring);
+      // Charges whose day already passed are already in the launched amount
+      const recurring = getPendingRecurring(
+        cardCharges,
+        monthKey,
+        card.dt_day_closing,
+        card.vl_day,
+        startDate,
+      );
+      const amount = Number(launched?.vl_amount ?? 0) + recurring;
+      payments.set(key, (payments.get(key) ?? 0) + amount);
     }
   }
 
@@ -77,7 +89,7 @@ function simulateCashFlow({
     const monthKey = toMonthKey(date);
 
     balance += sumOnDay(receivables.filter((r) => isActiveInMonth(r, monthKey)), date);
-    balance -= sumOnDay(expenses, date);
+    balance -= sumOnDay(filterUnpaidExpenses(expenses, expensePayments, monthKey), date);
     balance -= sumOnDay(extraExpenses.filter((e) => isActiveInMonth(e, monthKey)), date);
     balance -= payments.get(toYMD(date)) ?? 0;
 

@@ -12,7 +12,8 @@ import type {
 } from "./types";
 
 const ENDPOINT = "/api/cash-flow/expenses";
-const invalidate = [cashFlowKeys.expenses.all];
+// Deleting a bill also deletes its payments (on delete cascade)
+const invalidate = [cashFlowKeys.expenses.all, cashFlowKeys.expensePayments.all];
 
 function useExpensesCreate(): UseExpensesCreateResult {
   const mutation = useCashFlowMutation<

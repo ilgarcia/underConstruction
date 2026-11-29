@@ -19,6 +19,10 @@ export interface CustomListProps<T> {
   enableUndo?: boolean;
   onRowClick?: (item: T) => void;
   onEdit?: (item: T) => void;
+  /** Extra controls shown in the row's action cell, before the edit button. */
+  rowActions?: (item: T) => ReactNode;
+  /** Dims a row's data cells (the action cell stays readable). */
+  isRowMuted?: (item: T) => boolean;
   highlightedId?: string;
   pageSize?: number;
   className?: string;

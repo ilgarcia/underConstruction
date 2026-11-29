@@ -10,6 +10,11 @@ const cashFlowKeys = {
     all: [...root, "expenses"] as const,
     list: (walletId: string) => [...root, "expenses", walletId] as const,
   },
+  /** Fixed bills marked as paid, by reference month. */
+  expensePayments: {
+    all: [...root, "expense-payments"] as const,
+    list: (walletId: string) => [...root, "expense-payments", walletId] as const,
+  },
   extraExpenses: {
     all: [...root, "extra-expenses"] as const,
     list: (walletId: string) => [...root, "extra-expenses", walletId] as const,

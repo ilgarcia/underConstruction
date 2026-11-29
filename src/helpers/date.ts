@@ -52,6 +52,29 @@ function toYMD(date: Date): string {
 }
 
 /**
+ * Formats a date as "YYYY-MM-DD" in local time (what a Postgres `date` column expects).
+ *
+ * @param date - The date object to format
+ * @returns Formatted date string (e.g., "2026-11-29")
+ */
+function toDateKey(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * Parses a "YYYY-MM-DD" string into a local Date (`new Date(str)` would read it as UTC).
+ *
+ * @param key - The date string to parse
+ * @returns Local date at midnight
+ */
+function parseDateKey(key: string): Date {
+  const [year, month, day] = key.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/**
  * Adjusts a credit card closing date to avoid weekends.
  * If the date falls on a Saturday or Sunday, it is anticipated to Friday.
  */
@@ -115,6 +138,8 @@ export {
   formatDateShort, 
   getTodayFormatted, 
   toYMD,
+  toDateKey,
+  parseDateKey,
   getEffectiveClosingDate,
   getEffectivePaymentDate,
   getEffectiveDatesSet

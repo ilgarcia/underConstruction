@@ -1,5 +1,6 @@
 export * from "./cash-flow";
 export * from "./expenses";
+export * from "./expense-payment";
 export * from "./receivables";
 export * from "./wallet";
 export * from "./user";

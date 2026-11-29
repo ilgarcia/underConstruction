@@ -1,4 +1,4 @@
-import { getEffectivePaymentDate } from "./date";
+import { getEffectiveClosingDate, getEffectivePaymentDate } from "./date";
 import { toMonthKey } from "./month";
 
 interface UpcomingInvoice {
@@ -35,5 +35,83 @@ function getUpcomingInvoices(
   return invoices;
 }
 
-export type { UpcomingInvoice };
-export { dayInMonth, getUpcomingInvoices };
+/**
+ * Closing date of the invoice due in `dueMonthKey` ("YYYY-MM-01"), anticipated to Friday on
+ * weekends. It falls in the due month when the closing day comes before the payment day
+ * (closes 5, due 15), otherwise in the month before (closes 25, due 1).
+ */
+function getInvoiceClosingDate(dueMonthKey: string, closingDay: number, paymentDay: number): Date {
+  const [year, month] = dueMonthKey.split("-").map(Number);
+  const closingMonth = closingDay < paymentDay ? month - 1 : month - 2;
+  return getEffectiveClosingDate(dayInMonth(year, closingMonth, closingDay));
+}
+
+/**
+ * Whether the invoice due in `dueMonthKey` has already closed on `today`. A closed invoice
+ * already holds its recurring charges in the launched amount, so they must not be added again.
+ * Cards without a closing day are never treated as closed.
+ */
+function isInvoiceClosed(
+  dueMonthKey: string,
+  closingDay: number | null | undefined,
+  paymentDay: number,
+  today: Date,
+): boolean {
+  if (!closingDay) return false;
+  return today > getInvoiceClosingDate(dueMonthKey, closingDay, paymentDay);
+}
+
+interface RecurringCharge {
+  /** Day of the month the charge hits the card. */
+  vl_day: number;
+  vl_amount: number;
+}
+
+/**
+ * Date a recurring charge hits the invoice due in `dueMonthKey`: the day inside the invoice's
+ * cycle, which runs from the day after the previous closing up to this invoice's closing.
+ */
+function getChargeDateInInvoice(
+  dueMonthKey: string,
+  chargeDay: number,
+  closingDay: number,
+  paymentDay: number,
+): Date {
+  const closing = getInvoiceClosingDate(dueMonthKey, closingDay, paymentDay);
+  const sameMonth = dayInMonth(closing.getFullYear(), closing.getMonth(), chargeDay);
+  return sameMonth <= closing
+    ? sameMonth
+    : dayInMonth(closing.getFullYear(), closing.getMonth() - 1, chargeDay);
+}
+
+/**
+ * Sum of the recurring charges still to come on the invoice due in `dueMonthKey`. A charge whose
+ * day has already passed (before `today`) is left out: it is already in the launched amount the
+ * user typed from the card's statement. Once the invoice closes, every charge has passed, so the
+ * sum is 0. Cards without a closing day keep every charge.
+ */
+function getPendingRecurring(
+  charges: RecurringCharge[],
+  dueMonthKey: string,
+  closingDay: number | null | undefined,
+  paymentDay: number,
+  today: Date,
+): number {
+  return charges
+    .filter(
+      (c) =>
+        !closingDay ||
+        getChargeDateInInvoice(dueMonthKey, c.vl_day, closingDay, paymentDay) >= today,
+    )
+    .reduce((sum, c) => sum + Number(c.vl_amount), 0);
+}
+
+export type { UpcomingInvoice, RecurringCharge };
+export {
+  dayInMonth,
+  getUpcomingInvoices,
+  getInvoiceClosingDate,
+  isInvoiceClosed,
+  getChargeDateInInvoice,
+  getPendingRecurring,
+};

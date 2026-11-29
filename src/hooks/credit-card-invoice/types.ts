@@ -31,9 +31,11 @@ interface InvoiceRow {
   dueDate: Date;
   /** Amount already charged on the invoice (editable). */
   launched: number;
-  /** Sum of the card's recurring charges, which go into every invoice. */
+  /** Recurring charges still to come on this invoice; those whose day passed are in `launched`. */
   recurring: number;
   total: number;
+  /** Whether the invoice's closing date has already passed. */
+  closed: boolean;
 }
 
 interface UseCardInvoiceScheduleResult {

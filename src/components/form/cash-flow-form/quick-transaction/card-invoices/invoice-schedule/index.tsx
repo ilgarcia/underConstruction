@@ -12,7 +12,7 @@ const MONTHS_SHOWN = 6;
 
 /**
  * InvoiceSchedule - The card's next invoices. "Lançado" is editable per month and saves on blur;
- * the recurring charges add up into every invoice.
+ * each recurring charge adds up until its day passes, when it is already in the launched amount.
  */
 export function InvoiceSchedule({ card, idUserWallet }: InvoiceScheduleProps) {
   const { getSchedule, saveInvoice } = useCardInvoiceSchedule(idUserWallet);
