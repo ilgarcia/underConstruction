@@ -3,22 +3,34 @@
 import * as React from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { CategoryFormProps } from "./types";
-import { ActionButton, AutoSaveInput, CustomTabs, DaySelect } from "@/components/custom";
+import { CardView, CategoryFormProps } from "./types";
+import {
+  ActionButton,
+  AutoSaveInput,
+  CustomTabs,
+  DaySelect,
+  SegmentedControl,
+} from "@/components/custom";
 import {
   useCreditCardInit,
   useCreditCardUpdate,
   useCreditCardCreate,
   useCreditCardDelete,
   useCreditCardBalanceManager,
+  useCardInvoiceSchedule,
 } from "@/hooks";
 import type { CreditCardRecord, CreditCardUpdatePayload } from "@/hooks";
 import { TransactionManager } from "../transaction-manager";
 import { InvoiceSchedule } from "./invoice-schedule";
+import { formatCurrency } from "@/helpers/currency";
+import { formatMonthShort, parseMonthKey } from "@/helpers/month";
+
+const isCardView = (id: string): id is CardView => id === "invoices" || id === "recurring";
 
 /**
  * Category - Manages the wallet's credit cards inline: card settings (saved on blur), the next
- * invoices (editable per month), card deletion and the recurring charges of the card.
+ * invoices (editable per month) or the recurring charges of the card, one view at a time, and
+ * card deletion.
  */
 export function Category({ idUserWallet }: CategoryFormProps) {
   const { creditCards, isLoading, error } = useCreditCardInit(idUserWallet);
@@ -28,6 +40,8 @@ export function Category({ idUserWallet }: CategoryFormProps) {
   const [chosenCardId, setSelectedCardId] = React.useState<string | null>(null);
   // Card whose deletion is waiting for confirmation; switching cards cancels it
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null);
+  const [view, setView] = React.useState<CardView>("invoices");
+  const { getSchedule } = useCardInvoiceSchedule(idUserWallet);
 
   // Falls back to the first card while none is chosen or the chosen one no longer exists
   const selectedCardId = creditCards.some((c) => c.id_credit_card === chosenCardId)
@@ -38,6 +52,25 @@ export function Category({ idUserWallet }: CategoryFormProps) {
 
   const card = creditCards.find((c) => c.id_credit_card === selectedCardId);
   const canDelete = creditCards.length >= 2;
+
+  // Summaries shown on the view switcher, so the hidden view's number stays in sight
+  const nextInvoice = card ? getSchedule(card, 1)[0] : undefined;
+  const recurringCount = balanceManager.items.length;
+  const recurringTotal = balanceManager.items.reduce((sum, item) => sum + item.vl_amount, 0);
+  const nextInvoiceMonth = nextInvoice && formatMonthShort(parseMonthKey(nextInvoice.monthKey));
+  const recurringLabel = `${recurringCount} ${recurringCount === 1 ? "item" : "itens"}`;
+  const viewItems = [
+    {
+      id: "invoices",
+      label: "Faturas",
+      description: nextInvoice && `${nextInvoiceMonth} · ${formatCurrency(nextInvoice.total)}`,
+    },
+    {
+      id: "recurring",
+      label: "Recorrentes",
+      description: `${recurringLabel} · ${formatCurrency(recurringTotal)}/mês`,
+    },
+  ];
 
   const saveCard = async (changes: Partial<CreditCardUpdatePayload>) => {
     if (!card) return;
@@ -135,10 +168,32 @@ export function Category({ idUserWallet }: CategoryFormProps) {
             />
           </div>
 
-          <InvoiceSchedule card={card} idUserWallet={idUserWallet} />
+          <SegmentedControl
+            ariaLabel="Ver faturas ou recorrentes do cartão"
+            items={viewItems}
+            selectedId={view}
+            onSelect={(id) => isCardView(id) && setView(id)}
+          />
+
+          {view === "invoices" ? (
+            <InvoiceSchedule card={card} idUserWallet={idUserWallet} />
+          ) : (
+            <div className="flex flex-col gap-2">
+              <h4 className="text-sm font-bold">Gastos recorrentes do cartão</h4>
+              <p className="text-xs text-muted-foreground">
+                Entram automaticamente na fatura de todos os meses, no dia informado.
+              </p>
+              <TransactionManager
+                targetLabel="Gasto recorrente"
+                listTitle="Recorrentes cadastrados"
+                idKey="id_credit_card_balance"
+                manager={balanceManager}
+              />
+            </div>
+          )}
 
           {canDelete && (
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-3 border-t border-border pt-5">
               {confirmDelete ? (
                 <div
                   role="alert"
@@ -172,18 +227,6 @@ export function Category({ idUserWallet }: CategoryFormProps) {
             </div>
           )}
 
-          <div className="flex flex-col gap-2 border-t border-border pt-5">
-            <h4 className="text-sm font-bold">Gastos recorrentes do cartão</h4>
-            <p className="text-xs text-muted-foreground">
-              Entram automaticamente na fatura de todos os meses, no dia informado.
-            </p>
-            <TransactionManager
-              targetLabel="Gasto recorrente"
-              listTitle="Recorrentes cadastrados"
-              idKey="id_credit_card_balance"
-              manager={balanceManager}
-            />
-          </div>
         </>
       )}
     </div>

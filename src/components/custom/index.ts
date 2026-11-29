@@ -44,3 +44,6 @@ export * from "./autosave-input/types";
 
 export * from "./day-select/index";
 export * from "./day-select/types";
+
+export * from "./segmented-control/index";
+export * from "./segmented-control/types";
