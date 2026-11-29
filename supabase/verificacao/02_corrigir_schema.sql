@@ -1,0 +1,453 @@
+-- PeachOrganizer · correção do schema (idempotente, não apaga dados)
+-- Pode rodar quantas vezes quiser, em banco vazio ou com parte das tabelas.
+-- O que ele faz: cria o que falta (tabelas, colunas, chaves, checks, índices,
+-- triggers, RLS) e ajusta o que difere. Nunca usa DROP TABLE, DROP COLUMN ou DELETE.
+--
+-- ANTES DE RODAR: troque 'seu-email@gmail.com' (lá no fim) pelo seu e-mail do Google.
+-- Depois de rodar, rode de novo o 01_verificar_schema.sql para conferir.
+
+begin;
+
+create extension if not exists pgcrypto;
+
+create or replace function fn_set_dt_updated()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.dt_updated = now();
+  return new;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 1. Tabelas que não existem (definição completa, igual à migration 0001)
+-- ---------------------------------------------------------------------------
+
+create table if not exists tbl_allowed_users (
+  id_allowed_user uuid primary key default gen_random_uuid(),
+  ds_email text not null unique,
+  ds_invite_status text not null default 'pending'
+    check (ds_invite_status in ('pending', 'accepted', 'revoked')),
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now()
+);
+
+create table if not exists tbl_users (
+  id_user uuid primary key default gen_random_uuid(),
+  ds_email text not null unique,
+  ds_name text,
+  ds_role text not null default 'user' check (ds_role in ('user', 'admin')),
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now()
+);
+
+create table if not exists tbl_user_wallet (
+  id_user_wallet uuid primary key default gen_random_uuid(),
+  id_user uuid not null unique references tbl_users (id_user) on delete cascade,
+  vl_balance numeric(14, 2) not null default 0,
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now()
+);
+
+create table if not exists tbl_wallet_members (
+  id_wallet_member uuid primary key default gen_random_uuid(),
+  id_user_wallet uuid not null references tbl_user_wallet (id_user_wallet) on delete cascade,
+  id_user uuid not null references tbl_users (id_user) on delete cascade,
+  ds_permission text not null default 'view' check (ds_permission in ('view', 'edit')),
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now(),
+  unique (id_user_wallet, id_user)
+);
+
+create table if not exists tbl_expenses (
+  id_expense uuid primary key default gen_random_uuid(),
+  id_user_wallet uuid not null references tbl_user_wallet (id_user_wallet) on delete cascade,
+  ds_description text not null,
+  vl_amount numeric(14, 2) not null check (vl_amount >= 0),
+  vl_day smallint not null check (vl_day between 1 and 31),
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now()
+);
+
+create table if not exists tbl_extra_expenses (
+  id_extra_expense uuid primary key default gen_random_uuid(),
+  id_user_wallet uuid not null references tbl_user_wallet (id_user_wallet) on delete cascade,
+  ds_description text not null,
+  vl_amount numeric(14, 2) not null check (vl_amount >= 0),
+  vl_day smallint not null check (vl_day between 1 and 31),
+  dt_start_month date not null default date_trunc('month', now())::date
+    check (extract(day from dt_start_month) = 1),
+  nr_months smallint check (nr_months is null or nr_months > 0),
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now()
+);
+
+create table if not exists tbl_receivables (
+  id_receivable uuid primary key default gen_random_uuid(),
+  id_user_wallet uuid not null references tbl_user_wallet (id_user_wallet) on delete cascade,
+  ds_description text not null,
+  vl_amount numeric(14, 2) not null check (vl_amount >= 0),
+  vl_day smallint not null check (vl_day between 1 and 31),
+  dt_start_month date not null default date_trunc('month', now())::date
+    check (extract(day from dt_start_month) = 1),
+  nr_months smallint check (nr_months is null or nr_months > 0),
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now()
+);
+
+create table if not exists tbl_credit_cards (
+  id_credit_card uuid primary key default gen_random_uuid(),
+  id_user_wallet uuid not null references tbl_user_wallet (id_user_wallet) on delete cascade,
+  ds_description text not null,
+  vl_day smallint not null default 1 check (vl_day between 1 and 31),
+  dt_day_closing smallint not null default 1 check (dt_day_closing between 1 and 31),
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now()
+);
+
+create table if not exists tbl_credit_card_balances (
+  id_credit_card_balance uuid primary key default gen_random_uuid(),
+  id_credit_card uuid not null references tbl_credit_cards (id_credit_card) on delete cascade,
+  ds_description text not null,
+  vl_amount numeric(14, 2) not null check (vl_amount >= 0),
+  vl_day smallint not null check (vl_day between 1 and 31),
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now()
+);
+
+create table if not exists tbl_credit_card_invoices (
+  id_credit_card_invoice uuid primary key default gen_random_uuid(),
+  id_credit_card uuid not null references tbl_credit_cards (id_credit_card) on delete cascade,
+  dt_month date not null check (extract(day from dt_month) = 1),
+  vl_amount numeric(14, 2) not null default 0 check (vl_amount >= 0),
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now(),
+  unique (id_credit_card, dt_month)
+);
+
+-- ---------------------------------------------------------------------------
+-- 2. Tabelas que já existiam: colunas, chaves, checks
+-- ---------------------------------------------------------------------------
+
+do $$
+declare
+  r record;
+  v_type text;
+  v_nn boolean;
+  v_def text;
+  v_has_nulls boolean;
+  v_pk_col text;
+  v_con text;
+  v_tables text[] := array[
+    'tbl_allowed_users', 'tbl_users', 'tbl_user_wallet', 'tbl_wallet_members',
+    'tbl_expenses', 'tbl_extra_expenses', 'tbl_receivables', 'tbl_credit_cards',
+    'tbl_credit_card_balances', 'tbl_credit_card_invoices'
+  ];
+  t text;
+begin
+  -- 2a. Colunas: cria as que faltam e ajusta tipo, nulo e default
+  for r in
+    select * from (values
+      ('tbl_allowed_users', 'id_allowed_user', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_allowed_users', 'ds_email', 'text', true, null),
+      ('tbl_allowed_users', 'ds_invite_status', 'text', true, '''pending'''),
+      ('tbl_users', 'id_user', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_users', 'ds_email', 'text', true, null),
+      ('tbl_users', 'ds_name', 'text', false, null),
+      ('tbl_users', 'ds_role', 'text', true, '''user'''),
+      ('tbl_user_wallet', 'id_user_wallet', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_user_wallet', 'id_user', 'uuid', true, null),
+      ('tbl_user_wallet', 'vl_balance', 'numeric(14,2)', true, '0'),
+      ('tbl_wallet_members', 'id_wallet_member', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_wallet_members', 'id_user_wallet', 'uuid', true, null),
+      ('tbl_wallet_members', 'id_user', 'uuid', true, null),
+      ('tbl_wallet_members', 'ds_permission', 'text', true, '''view'''),
+      ('tbl_expenses', 'id_expense', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_expenses', 'id_user_wallet', 'uuid', true, null),
+      ('tbl_expenses', 'ds_description', 'text', true, null),
+      ('tbl_expenses', 'vl_amount', 'numeric(14,2)', true, null),
+      ('tbl_expenses', 'vl_day', 'smallint', true, null),
+      ('tbl_extra_expenses', 'id_extra_expense', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_extra_expenses', 'id_user_wallet', 'uuid', true, null),
+      ('tbl_extra_expenses', 'ds_description', 'text', true, null),
+      ('tbl_extra_expenses', 'vl_amount', 'numeric(14,2)', true, null),
+      ('tbl_extra_expenses', 'vl_day', 'smallint', true, null),
+      ('tbl_extra_expenses', 'dt_start_month', 'date', true, 'date_trunc(''month'', now())::date'),
+      ('tbl_extra_expenses', 'nr_months', 'smallint', false, null),
+      ('tbl_receivables', 'id_receivable', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_receivables', 'id_user_wallet', 'uuid', true, null),
+      ('tbl_receivables', 'ds_description', 'text', true, null),
+      ('tbl_receivables', 'vl_amount', 'numeric(14,2)', true, null),
+      ('tbl_receivables', 'vl_day', 'smallint', true, null),
+      ('tbl_receivables', 'dt_start_month', 'date', true, 'date_trunc(''month'', now())::date'),
+      ('tbl_receivables', 'nr_months', 'smallint', false, null),
+      ('tbl_credit_cards', 'id_credit_card', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_credit_cards', 'id_user_wallet', 'uuid', true, null),
+      ('tbl_credit_cards', 'ds_description', 'text', true, null),
+      ('tbl_credit_cards', 'vl_day', 'smallint', true, '1'),
+      ('tbl_credit_cards', 'dt_day_closing', 'smallint', true, '1'),
+      ('tbl_credit_card_balances', 'id_credit_card_balance', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_credit_card_balances', 'id_credit_card', 'uuid', true, null),
+      ('tbl_credit_card_balances', 'ds_description', 'text', true, null),
+      ('tbl_credit_card_balances', 'vl_amount', 'numeric(14,2)', true, null),
+      ('tbl_credit_card_balances', 'vl_day', 'smallint', true, null),
+      ('tbl_credit_card_invoices', 'id_credit_card_invoice', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_credit_card_invoices', 'id_credit_card', 'uuid', true, null),
+      ('tbl_credit_card_invoices', 'dt_month', 'date', true, null),
+      ('tbl_credit_card_invoices', 'vl_amount', 'numeric(14,2)', true, '0')
+    ) v(tbl, col, typ, nn, def)
+    union all
+    select t2, c, 'timestamp with time zone', true, 'now()'
+    from unnest(v_tables) t2 cross join (values ('dt_created'), ('dt_updated')) x(c)
+  loop
+    select format_type(a.atttypid, a.atttypmod), a.attnotnull, pg_get_expr(d.adbin, d.adrelid)
+      into v_type, v_nn, v_def
+    from pg_attribute a
+    left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+    where a.attrelid = ('public.' || r.tbl)::regclass and a.attname = r.col
+      and a.attnum > 0 and not a.attisdropped;
+
+    if not found then
+      -- coluna nova: com default já entra preenchida nas linhas existentes
+      execute format('alter table %I add column %I %s%s', r.tbl, r.col, r.typ,
+                     coalesce(' default ' || r.def, ''));
+      v_type := r.typ; v_nn := false; v_def := r.def;
+      raise notice 'coluna criada: %.%', r.tbl, r.col;
+    end if;
+
+    if v_type <> r.typ then
+      begin
+        execute format('alter table %I alter column %I type %s using %I::%s',
+                       r.tbl, r.col, r.typ, r.col, r.typ);
+        raise notice 'tipo ajustado: %.% (% → %)', r.tbl, r.col, v_type, r.typ;
+      exception when others then
+        raise warning 'não consegui mudar o tipo de %.% para %: %', r.tbl, r.col, r.typ, sqlerrm;
+      end;
+    end if;
+
+    if r.def is not null and v_def is null then
+      execute format('alter table %I alter column %I set default %s', r.tbl, r.col, r.def);
+      execute format('update %I set %I = default where %I is null', r.tbl, r.col, r.col);
+    end if;
+
+    if r.nn and not v_nn then
+      execute format('select exists (select 1 from %I where %I is null)', r.tbl, r.col) into v_has_nulls;
+      if v_has_nulls then
+        raise warning '%.% tem linhas vazias; não deu para marcar NOT NULL (preencha e rode de novo)', r.tbl, r.col;
+      else
+        execute format('alter table %I alter column %I set not null', r.tbl, r.col);
+      end if;
+    elsif not r.nn and v_nn then
+      execute format('alter table %I alter column %I drop not null', r.tbl, r.col);
+    end if;
+  end loop;
+
+  -- 2b. Colunas antigas que o app não usa mais: ficam, mas sem travar INSERTs
+  for r in
+    select c.relname::text tbl, a.attname::text col
+    from pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+    where n.nspname = 'public' and c.relname = any (v_tables)
+      and a.attnum > 0 and not a.attisdropped and a.attnotnull and d.adbin is null
+      and a.attname not in (
+        'id_allowed_user', 'id_user', 'id_user_wallet', 'id_wallet_member', 'id_expense',
+        'id_extra_expense', 'id_receivable', 'id_credit_card', 'id_credit_card_balance',
+        'id_credit_card_invoice', 'ds_email', 'ds_description', 'vl_amount', 'vl_day', 'dt_month'
+      )
+  loop
+    execute format('alter table %I alter column %I drop not null', r.tbl, r.col);
+    raise notice 'coluna antiga liberada para nulo: %.%', r.tbl, r.col;
+  end loop;
+
+  -- 2c. Chaves primárias
+  foreach t in array v_tables loop
+    v_pk_col := case t
+      when 'tbl_allowed_users' then 'id_allowed_user' when 'tbl_users' then 'id_user'
+      when 'tbl_user_wallet' then 'id_user_wallet' when 'tbl_wallet_members' then 'id_wallet_member'
+      when 'tbl_expenses' then 'id_expense' when 'tbl_extra_expenses' then 'id_extra_expense'
+      when 'tbl_receivables' then 'id_receivable' when 'tbl_credit_cards' then 'id_credit_card'
+      when 'tbl_credit_card_balances' then 'id_credit_card_balance'
+      when 'tbl_credit_card_invoices' then 'id_credit_card_invoice' end;
+    if not exists (select 1 from pg_constraint
+                   where conrelid = ('public.' || t)::regclass and contype = 'p') then
+      begin
+        execute format('alter table %I add primary key (%I)', t, v_pk_col);
+        raise notice 'chave primária criada: %', t;
+      exception when others then
+        raise warning 'não consegui criar a chave primária de %: %', t, sqlerrm;
+      end;
+    end if;
+  end loop;
+
+  -- 2d. Unique (o login faz upsert por ds_email; as faturas, por cartão + mês)
+  for r in
+    select * from (values
+      ('tbl_allowed_users', array['ds_email']),
+      ('tbl_users', array['ds_email']),
+      ('tbl_user_wallet', array['id_user']),
+      ('tbl_wallet_members', array['id_user_wallet', 'id_user']),
+      ('tbl_credit_card_invoices', array['id_credit_card', 'dt_month'])
+    ) v(tbl, cols)
+  loop
+    if not exists (
+      select 1 from pg_index i
+      where i.indrelid = ('public.' || r.tbl)::regclass and i.indisunique and i.indpred is null
+        and (select array_agg(a.attname::text order by a.attname)
+               from unnest(i.indkey::int2[]) u(n)
+               join pg_attribute a on a.attrelid = i.indrelid and a.attnum = u.n)
+            = (select array_agg(x order by x) from unnest(r.cols) x)
+    ) then
+      begin
+        execute format('alter table %I add constraint %I unique (%s)', r.tbl,
+                       r.tbl || '_' || array_to_string(r.cols, '_') || '_key',
+                       (select string_agg(quote_ident(x), ', ') from unnest(r.cols) x));
+        raise notice 'unique criado: % (%)', r.tbl, array_to_string(r.cols, ', ');
+      exception when others then
+        raise warning 'não consegui criar unique em % (%): % (há valores repetidos?)',
+                      r.tbl, array_to_string(r.cols, ', '), sqlerrm;
+      end;
+    end if;
+  end loop;
+
+  -- 2e. Chaves estrangeiras com ON DELETE CASCADE
+  for r in
+    select * from (values
+      ('tbl_user_wallet', 'id_user', 'tbl_users', 'id_user'),
+      ('tbl_wallet_members', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
+      ('tbl_wallet_members', 'id_user', 'tbl_users', 'id_user'),
+      ('tbl_expenses', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
+      ('tbl_extra_expenses', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
+      ('tbl_receivables', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
+      ('tbl_credit_cards', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
+      ('tbl_credit_card_balances', 'id_credit_card', 'tbl_credit_cards', 'id_credit_card'),
+      ('tbl_credit_card_invoices', 'id_credit_card', 'tbl_credit_cards', 'id_credit_card')
+    ) v(tbl, col, ref_tbl, ref_col)
+  loop
+    if not exists (
+      select 1 from pg_constraint k
+      join pg_attribute a on a.attrelid = k.conrelid and a.attnum = k.conkey[1]
+      where k.conrelid = ('public.' || r.tbl)::regclass and k.contype = 'f'
+        and array_length(k.conkey, 1) = 1 and a.attname = r.col
+        and k.confrelid = ('public.' || r.ref_tbl)::regclass and k.confdeltype = 'c'
+    ) then
+      v_con := 'fk_' || r.tbl || '_' || r.col;
+      begin
+        execute format('alter table %I add constraint %I foreign key (%I) references %I (%I) on delete cascade',
+                       r.tbl, v_con, r.col, r.ref_tbl, r.ref_col);
+      exception when foreign_key_violation then
+        -- há linhas órfãs antigas: a regra vale daqui pra frente, sem apagar nada
+        execute format('alter table %I add constraint %I foreign key (%I) references %I (%I) on delete cascade not valid',
+                       r.tbl, v_con, r.col, r.ref_tbl, r.ref_col);
+        raise warning '% tem linhas apontando para % inexistente; FK criada como NOT VALID', r.tbl, r.ref_tbl;
+      end;
+      -- remove a FK antiga da mesma coluna (sem cascade), agora substituída
+      for v_con in
+        select k.conname from pg_constraint k
+        join pg_attribute a on a.attrelid = k.conrelid and a.attnum = k.conkey[1]
+        where k.conrelid = ('public.' || r.tbl)::regclass and k.contype = 'f'
+          and array_length(k.conkey, 1) = 1 and a.attname = r.col
+          and k.conname <> 'fk_' || r.tbl || '_' || r.col
+      loop
+        execute format('alter table %I drop constraint %I', r.tbl, v_con);
+      end loop;
+      raise notice 'FK com cascade: %.% → %', r.tbl, r.col, r.ref_tbl;
+    end if;
+  end loop;
+
+  -- 2f. Checks (NOT VALID: valem para linhas novas e editadas, sem barrar as antigas)
+  for r in
+    select * from (values
+      ('tbl_allowed_users', 'ds_invite_status', 'ds_invite_status in (''pending'', ''accepted'', ''revoked'')'),
+      ('tbl_users', 'ds_role', 'ds_role in (''user'', ''admin'')'),
+      ('tbl_wallet_members', 'ds_permission', 'ds_permission in (''view'', ''edit'')'),
+      ('tbl_expenses', 'vl_amount', 'vl_amount >= 0'),
+      ('tbl_expenses', 'vl_day', 'vl_day between 1 and 31'),
+      ('tbl_extra_expenses', 'vl_amount', 'vl_amount >= 0'),
+      ('tbl_extra_expenses', 'vl_day', 'vl_day between 1 and 31'),
+      ('tbl_extra_expenses', 'dt_start_month', 'extract(day from dt_start_month) = 1'),
+      ('tbl_extra_expenses', 'nr_months', 'nr_months is null or nr_months > 0'),
+      ('tbl_receivables', 'vl_amount', 'vl_amount >= 0'),
+      ('tbl_receivables', 'vl_day', 'vl_day between 1 and 31'),
+      ('tbl_receivables', 'dt_start_month', 'extract(day from dt_start_month) = 1'),
+      ('tbl_receivables', 'nr_months', 'nr_months is null or nr_months > 0'),
+      ('tbl_credit_cards', 'vl_day', 'vl_day between 1 and 31'),
+      ('tbl_credit_cards', 'dt_day_closing', 'dt_day_closing between 1 and 31'),
+      ('tbl_credit_card_balances', 'vl_amount', 'vl_amount >= 0'),
+      ('tbl_credit_card_balances', 'vl_day', 'vl_day between 1 and 31'),
+      ('tbl_credit_card_invoices', 'dt_month', 'extract(day from dt_month) = 1'),
+      ('tbl_credit_card_invoices', 'vl_amount', 'vl_amount >= 0')
+    ) v(tbl, col, expr)
+  loop
+    if not exists (
+      select 1 from pg_constraint k
+      join pg_attribute a on a.attrelid = k.conrelid and a.attnum = any (k.conkey)
+      where k.conrelid = ('public.' || r.tbl)::regclass and k.contype = 'c' and a.attname = r.col
+    ) then
+      execute format('alter table %I add constraint %I check (%s) not valid',
+                     r.tbl, r.tbl || '_' || r.col || '_check', r.expr);
+      raise notice 'check criado: %.%', r.tbl, r.col;
+    end if;
+  end loop;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 3. Índices, triggers e RLS
+-- ---------------------------------------------------------------------------
+
+create index if not exists idx_wallet_members_user on tbl_wallet_members (id_user);
+create index if not exists idx_expenses_wallet on tbl_expenses (id_user_wallet);
+create index if not exists idx_extra_expenses_wallet on tbl_extra_expenses (id_user_wallet);
+create index if not exists idx_receivables_wallet on tbl_receivables (id_user_wallet);
+create index if not exists idx_credit_cards_wallet on tbl_credit_cards (id_user_wallet);
+create index if not exists idx_credit_card_balances_card on tbl_credit_card_balances (id_credit_card);
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array[
+    'tbl_allowed_users', 'tbl_users', 'tbl_user_wallet', 'tbl_wallet_members',
+    'tbl_expenses', 'tbl_extra_expenses', 'tbl_receivables', 'tbl_credit_cards',
+    'tbl_credit_card_balances', 'tbl_credit_card_invoices'
+  ]
+  loop
+    execute format(
+      'create or replace trigger trg_%1$s_dt_updated before update on %1$I '
+      'for each row execute function fn_set_dt_updated()', t
+    );
+    execute format('alter table %I enable row level security', t);
+  end loop;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 4. Primeiro acesso: troque o e-mail abaixo pelo seu e-mail do Google
+--    (fica liberado no login e como admin; se já existir, só ajusta)
+-- ---------------------------------------------------------------------------
+
+do $$
+declare
+  v_email text := 'seu-email@gmail.com';
+begin
+  if v_email = 'seu-email@gmail.com' then
+    raise warning 'e-mail do admin não foi trocado; pulei o primeiro acesso';
+    return;
+  end if;
+
+  update tbl_allowed_users set ds_invite_status = 'accepted' where lower(ds_email) = lower(v_email);
+  if not found then
+    insert into tbl_allowed_users (ds_email, ds_invite_status) values (v_email, 'accepted');
+  end if;
+
+  update tbl_users set ds_role = 'admin' where lower(ds_email) = lower(v_email);
+  if not found then
+    insert into tbl_users (ds_email, ds_role) values (v_email, 'admin');
+  end if;
+end;
+$$;
+
+commit;
