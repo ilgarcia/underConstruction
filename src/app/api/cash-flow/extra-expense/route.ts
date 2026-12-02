@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getRequiredSession } from "@/lib/api-auth";
+import { denyUnlessOwnRecords, denyUnlessOwnWallet } from "@/lib/wallet-access";
 import { toFrequency } from "@/helpers/month";
 
 /**
@@ -8,11 +9,13 @@ import { toFrequency } from "@/helpers/month";
  * Fetches extra expense records by wallet id.
  */
 export async function GET(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const { searchParams } = new URL(request.url);
   const id_user_wallet = searchParams.get("wallet_id");
+  const denied = await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]);
+  if (denied) return denied;
 
   if (!id_user_wallet) {
     return NextResponse.json(
@@ -42,11 +45,17 @@ export async function GET(request: Request) {
  * Creates one or more new extra expense records.
  */
 export async function POST(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const body = await request.json();
   const isBatch = Array.isArray(body);
+  // Cada item só pode ir para a carteira de quem está logado
+  const walletIds = (isBatch ? body : [body]).map(
+    (item: Record<string, unknown>) => item.id_user_wallet,
+  );
+  const denied = await denyUnlessOwnWallet(session.user.id_user, walletIds);
+  if (denied) return denied;
 
   if (isBatch) {
     if (body.length === 0) {
@@ -120,10 +129,17 @@ export async function POST(request: Request) {
  * Hard deletes extra expenses by a list of ids.
  */
 export async function DELETE(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const { ids } = (await request.json()) as { ids: string[] };
+  const denied = await denyUnlessOwnRecords(
+    session.user.id_user,
+    "tbl_extra_expenses",
+    "id_extra_expense",
+    ids,
+  );
+  if (denied) return denied;
 
   if (!ids || !Array.isArray(ids) || ids.length === 0) {
     return NextResponse.json(
@@ -152,7 +168,7 @@ export async function DELETE(request: Request) {
  * Updates an existing extra expense record.
  */
 export async function PATCH(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const body = (await request.json()) as {
@@ -165,6 +181,13 @@ export async function PATCH(request: Request) {
   };
 
   const { id_extra_expense, ds_description, vl_amount, vl_day } = body;
+  const denied = await denyUnlessOwnRecords(
+    session.user.id_user,
+    "tbl_extra_expenses",
+    "id_extra_expense",
+    [id_extra_expense],
+  );
+  if (denied) return denied;
   // Only touch the frequency when the request sends it
   const frequency = "nr_months" in body ? toFrequency(body) : {};
 

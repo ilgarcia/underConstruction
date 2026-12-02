@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getRequiredSession } from "@/lib/api-auth";
+import { denyUnlessOwnRecords, denyUnlessOwnWallet } from "@/lib/wallet-access";
 
 const MONTH_KEY = /^\d{4}-\d{2}-01$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -21,11 +22,13 @@ function readKey(body: PaymentKey): { id_expense: string; dt_month: string } | n
  * Fetches the payments of every fixed bill in a wallet.
  */
 export async function GET(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const { searchParams } = new URL(request.url);
   const id_user_wallet = searchParams.get("wallet_id");
+  const denied = await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]);
+  if (denied) return denied;
 
   if (!id_user_wallet) {
     return NextResponse.json({ error: "wallet_id query parameter is required" }, { status: 400 });
@@ -58,11 +61,18 @@ export async function GET(request: Request) {
  * dt_paid comes from the browser so it follows the user's local date, not the server's.
  */
 export async function POST(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const body = (await request.json()) as PaymentKey & { dt_paid?: string };
   const key = readKey(body);
+  const denied = await denyUnlessOwnRecords(
+    session.user.id_user,
+    "tbl_expenses",
+    "id_expense",
+    [key?.id_expense],
+  );
+  if (denied) return denied;
 
   if (!key || (body.dt_paid !== undefined && !DATE.test(body.dt_paid))) {
     return NextResponse.json(
@@ -98,10 +108,17 @@ export async function POST(request: Request) {
  * Body: { id_expense: string; dt_month: "YYYY-MM-01" }
  */
 export async function DELETE(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const key = readKey((await request.json()) as PaymentKey);
+  const denied = await denyUnlessOwnRecords(
+    session.user.id_user,
+    "tbl_expenses",
+    "id_expense",
+    [key?.id_expense],
+  );
+  if (denied) return denied;
 
   if (!key) {
     return NextResponse.json(

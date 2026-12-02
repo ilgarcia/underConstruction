@@ -7,9 +7,11 @@ import type {
 } from "@/hooks";
 import {
   daysUntilEndOfMonth,
+  daysUntilEndOfWeeks,
   simulateCashFlow,
   toDailyPoints,
   toMonthlyPoints,
+  toMonthSummaries,
 } from "./simulate";
 
 type CreditCardBalanceRecord =
@@ -239,5 +241,57 @@ describe("chart points", () => {
     expect(monthly[0]).toMatchObject({ value: 1500, minValue: -500 });
     expect(monthly[1]).toMatchObject({ value: 2000, minValue: 0 });
     expect(monthly[0].label).toMatch(/^nov/);
+  });
+});
+
+describe("daysUntilEndOfWeeks", () => {
+  it("ends on the Sunday that closes the weeks counted from this Monday", () => {
+    // Monday 2 Nov: 9 full weeks
+    expect(daysUntilEndOfWeeks(startDate, 9)).toBe(63);
+    // Sunday 8 Nov: only the last day of the first week is left
+    expect(daysUntilEndOfWeeks(new Date(2026, 10, 8), 9)).toBe(57);
+  });
+});
+
+describe("toMonthSummaries", () => {
+  const daily = simulateCashFlow({
+    ...emptyInput,
+    days: daysUntilEndOfMonth(startDate, 2),
+    receivables: [receivable({ vl_amount: 2000, vl_day: 5 })],
+    expenses: [
+      expense({ id_expense: "rent", ds_description: "Aluguel", vl_amount: 1500, vl_day: 3 }),
+      expense({ id_expense: "net", ds_description: "Internet", vl_amount: 100, vl_day: 20 }),
+    ],
+    extraExpenses: [extraExpense({ vl_amount: 300, vl_day: 10 })],
+  });
+  const [current, next] = toMonthSummaries(daily, 1000, 2);
+
+  it("returns only the requested months", () => {
+    expect(toMonthSummaries(daily, 1000, 2)).toHaveLength(2);
+  });
+
+  it("starts the current month today and the next one from its closing", () => {
+    expect(current.from.getDate()).toBe(2);
+    expect(current.opening).toBe(1000);
+    expect(current.closing).toBe(1100);
+    expect(next.opening).toBe(1100);
+    expect(next.from.getDate()).toBe(1);
+  });
+
+  it("groups totals and counts by kind", () => {
+    expect(current.groups.receivable).toEqual({ total: 2000, count: 1 });
+    expect(current.groups.expense).toEqual({ total: 1600, count: 2 });
+    expect(current.groups.extra).toEqual({ total: 300, count: 1 });
+    expect(current.groups.card).toEqual({ total: 0, count: 0 });
+  });
+
+  it("names the two biggest outflows and the lowest balance", () => {
+    expect(current.topOutflows.map((e) => e.description)).toEqual(["Aluguel", "Curso"]);
+    expect(current.lowest).toMatchObject({ value: -500 });
+    expect(current.lowest.date.getDate()).toBe(3);
+  });
+
+  it("measures how much of the income is committed", () => {
+    expect(current.committedRatio).toBeCloseTo(1900 / 2000);
   });
 });

@@ -160,6 +160,19 @@ src/
 
 Coding conventions for the project live in [`AGENTS.md`](./AGENTS.md).
 
+## Design rules
+
+- **No rounded corners.** Every element uses `border-radius: 0` (`--radius: 0rem` in
+  `src/app/globals.css`). Use `rounded-none` when a class is needed and never add `rounded-*`
+  values with a radius. Details in section 26 of [`AGENTS.md`](./AGENTS.md).
+
+- **shadcn/ui first.** UI primitives come from shadcn/ui (Radix) in `src/components/ui/`; add
+  missing ones with `npx shadcn@latest add <component>` and adapt them (no radius, texts in
+  Portuguese). App compositions go in `src/components/custom/`. Details in section 2.1 of
+  [`AGENTS.md`](./AGENTS.md).
+- **Navigation.** From `sm` (640px) up, the fixed left `Sidebar`; below it, `MobileNav`: a top
+  bar with the logo and a hamburger on the right that opens a right-side drawer (shadcn `Sheet`).
+
 ## How authentication works
 
 1. The user signs in with Google through NextAuth.

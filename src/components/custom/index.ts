@@ -1,6 +1,9 @@
 export * from "./sidebar/index";
 export * from "./sidebar/types";
 
+export * from "./mobile-nav/index";
+export * from "./mobile-nav/types";
+
 export * from "./user-profile/index";
 export * from "./user-profile/types";
 
@@ -47,3 +50,6 @@ export * from "./day-select/types";
 
 export * from "./segmented-control/index";
 export * from "./segmented-control/types";
+
+export * from "./role-select/index";
+export * from "./role-select/types";

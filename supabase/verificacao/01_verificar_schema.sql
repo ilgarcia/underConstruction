@@ -14,6 +14,11 @@ exp_cols(tbl, col, typ, nn, has_def) as (values
   ('tbl_allowed_users', 'id_allowed_user', 'uuid', true, true),
   ('tbl_allowed_users', 'ds_email', 'text', true, false),
   ('tbl_allowed_users', 'ds_invite_status', 'text', true, true),
+  -- confirmação de conta por e-mail (migration 0004)
+  ('tbl_allowed_users', 'ds_confirm_token_hash', 'text', false, false),
+  ('tbl_allowed_users', 'dt_confirm_expires', 'timestamp with time zone', false, false),
+  ('tbl_allowed_users', 'dt_invite_sent', 'timestamp with time zone', false, false),
+  ('tbl_allowed_users', 'dt_confirmed', 'timestamp with time zone', false, false),
   ('tbl_users', 'id_user', 'uuid', true, true),
   ('tbl_users', 'ds_email', 'text', true, false),
   ('tbl_users', 'ds_name', 'text', false, false),
@@ -123,6 +128,7 @@ exp_fk(tbl, col, ref_tbl) as (values
 ),
 exp_ck(tbl, col) as (values
   ('tbl_allowed_users', 'ds_invite_status'), ('tbl_users', 'ds_role'),
+  ('tbl_allowed_users', 'ds_email'), ('tbl_users', 'ds_email'),
   ('tbl_wallet_members', 'ds_permission'),
   ('tbl_expenses', 'vl_amount'), ('tbl_expenses', 'vl_day'),
   ('tbl_extra_expenses', 'vl_amount'), ('tbl_extra_expenses', 'vl_day'),
@@ -136,7 +142,8 @@ exp_ck(tbl, col) as (values
 ),
 exp_idx(name) as (values
   ('idx_wallet_members_user'), ('idx_expenses_wallet'), ('idx_extra_expenses_wallet'),
-  ('idx_receivables_wallet'), ('idx_credit_cards_wallet'), ('idx_credit_card_balances_card')
+  ('idx_receivables_wallet'), ('idx_credit_cards_wallet'), ('idx_credit_card_balances_card'),
+  ('tbl_allowed_users_ds_confirm_token_hash_key')
 ),
 checks(categoria, item, status, detalhe) as (
   -- extensão e função
@@ -222,6 +229,16 @@ checks(categoria, item, status, detalhe) as (
          case when exists (select 1 from cons c where c.tbl = e.tbl and c.contype = 'c' and e.col = any (c.cols))
               then 'OK' else 'FALTA' end, ''
   from exp_ck e where exists (select 1 from act_cols a where a.tbl = e.tbl and a.col = e.col)
+  -- o check de ds_role precisa aceitar o nível Proprietário (migration 0003)
+  union all
+  select '9 check', 'tbl_users.ds_role aceita owner',
+         case when exists (select 1 from pg_constraint k join act_tables t on t.oid = k.conrelid
+                           where t.tbl = 'tbl_users' and k.contype = 'c'
+                             and pg_get_constraintdef(k.oid) like '%ds_role%'
+                             and pg_get_constraintdef(k.oid) like '%owner%')
+              then 'OK' else 'DIFERENTE' end,
+         'esperado: ds_role in (owner, admin, user)'
+  where exists (select 1 from act_cols a where a.tbl = 'tbl_users' and a.col = 'ds_role')
   -- índices
   union all
   select '10 índice', e.name,
@@ -248,13 +265,13 @@ checks(categoria, item, status, detalhe) as (
                      || ' (o schema espera nenhuma; confira se não liberam acesso público)'
               else 'ligado, sem políticas' end
   from act_tables t where t.tbl in (select tbl from exp_tables)
-  -- primeiro acesso: precisa existir alguém liberado e admin
+  -- primeiro acesso: precisa existir alguém liberado que administre (admin ou owner)
   union all
-  select '13 dados', 'admin liberado no login',
+  select '13 dados', 'admin ou proprietário liberado no login',
          case when x.n is null then 'FALTA' when x.n > 0 then 'OK' else 'FALTA' end,
          case when x.n is null then 'tabelas de acesso incompletas'
               when x.n > 0 then x.emails
-              else 'nenhum e-mail com ds_invite_status = accepted e ds_role = admin' end
+              else 'nenhum e-mail com ds_invite_status = accepted e ds_role admin ou owner' end
   from (
     select
       case when (select count(*) from act_cols a
@@ -262,14 +279,52 @@ checks(categoria, item, status, detalhe) as (
                                           ('tbl_users', 'ds_email'), ('tbl_users', 'ds_role'))) = 4
         then (xpath('/row/n/text()', query_to_xml(
                'select count(*) as n from tbl_allowed_users a join tbl_users u on u.ds_email = a.ds_email
-                where a.ds_invite_status = ''accepted'' and u.ds_role = ''admin''', false, true, '')))[1]::text::int
+                where a.ds_invite_status = ''accepted'' and u.ds_role in (''admin'', ''owner'')', false, true, '')))[1]::text::int
       end as n,
       case when (select count(*) from act_cols a
                  where (a.tbl, a.col) in (('tbl_allowed_users', 'ds_email'), ('tbl_allowed_users', 'ds_invite_status'),
                                           ('tbl_users', 'ds_email'), ('tbl_users', 'ds_role'))) = 4
         then (xpath('/row/e/text()', query_to_xml(
-               'select string_agg(a.ds_email, '', '') as e from tbl_allowed_users a join tbl_users u on u.ds_email = a.ds_email
-                where a.ds_invite_status = ''accepted'' and u.ds_role = ''admin''', false, true, '')))[1]::text
+               'select string_agg(a.ds_email || '' ('' || u.ds_role || '')'', '', '') as e from tbl_allowed_users a join tbl_users u on u.ds_email = a.ds_email
+                where a.ds_invite_status = ''accepted'' and u.ds_role in (''admin'', ''owner'')', false, true, '')))[1]::text
+      end as emails
+  ) x
+  -- e-mails com maiúsculas (o login compara em minúsculas e não encontraria a pessoa)
+  union all
+  select '13 dados', 'e-mails em minúsculas',
+         case when x.n is null then 'FALTA' when x.n = 0 then 'OK' else 'ATENÇÃO' end,
+         case when x.n is null then 'tabelas de acesso incompletas'
+              when x.n = 0 then ''
+              else x.n || ' e-mail(s) com maiúsculas; rode o 02_corrigir_schema.sql' end
+  from (
+    select
+      case when (select count(*) from act_cols a
+                 where (a.tbl, a.col) in (('tbl_allowed_users', 'ds_email'), ('tbl_users', 'ds_email'))) = 2
+        then (xpath('/row/n/text()', query_to_xml(
+               'select (select count(*) from tbl_allowed_users where ds_email <> lower(ds_email))
+                     + (select count(*) from tbl_users where ds_email <> lower(ds_email)) as n',
+               false, true, '')))[1]::text::int
+      end as n
+  ) x
+  -- proprietário: opcional, só é definido pelo banco (migration 0003 ou o 02, seção 4)
+  union all
+  select '13 dados', 'proprietário definido',
+         case when x.n is null then 'FALTA' when x.n > 0 then 'OK' else 'ATENÇÃO' end,
+         case when x.n is null then 'tabelas de acesso incompletas'
+              when x.n > 0 then x.emails
+              else 'ninguém com ds_role = owner; troque o e-mail na seção 4 do 02 e rode' end
+  from (
+    select
+      case when (select count(*) from act_cols a
+                 where (a.tbl, a.col) in (('tbl_users', 'ds_email'), ('tbl_users', 'ds_role'))) = 2
+        then (xpath('/row/n/text()', query_to_xml(
+               'select count(*) as n from tbl_users where ds_role = ''owner''', false, true, '')))[1]::text::int
+      end as n,
+      case when (select count(*) from act_cols a
+                 where (a.tbl, a.col) in (('tbl_users', 'ds_email'), ('tbl_users', 'ds_role'))) = 2
+        then (xpath('/row/e/text()', query_to_xml(
+               'select string_agg(ds_email, '', '') as e from tbl_users where ds_role = ''owner''',
+               false, true, '')))[1]::text
       end as emails
   ) x
 )

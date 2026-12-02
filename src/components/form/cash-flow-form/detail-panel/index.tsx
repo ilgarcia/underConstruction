@@ -18,7 +18,7 @@ const TITLES: Record<PanelKey, string> = {
 
 /**
  * DetailPanel - Opens below the summary cards (no dialog, friendlier on phones)
- * and closes with the X button in the top-right corner.
+ * and closes with the X button on the title row, so the content uses the full width.
  */
 export function DetailPanel({ panel, onClose }: DetailPanelProps) {
   const { wallet } = useWalletInit();
@@ -28,18 +28,19 @@ export function DetailPanel({ panel, onClose }: DetailPanelProps) {
     <section
       id="cash-flow-details"
       aria-label={TITLES[panel]}
-      className="relative flex flex-col gap-5 border border-primary bg-card p-4 pr-14 sm:p-6 sm:pr-16"
+      className="flex flex-col gap-5 border border-primary bg-card p-4 sm:p-6"
     >
-      <button
-        type="button"
-        aria-label="Fechar detalhes"
-        onClick={onClose}
-        className="absolute right-3 top-3 flex size-10 items-center justify-center border border-input transition-colors hover:bg-muted"
-      >
-        <X className="size-4" />
-      </button>
-
-      <h2 className="text-base font-bold">{TITLES[panel]}</h2>
+      <header className="flex items-center justify-between gap-3">
+        <h2 className="text-base font-bold">{TITLES[panel]}</h2>
+        <button
+          type="button"
+          aria-label="Fechar detalhes"
+          onClick={onClose}
+          className="flex size-10 shrink-0 items-center justify-center border border-input transition-colors hover:bg-muted"
+        >
+          <X className="size-4" />
+        </button>
+      </header>
 
       {panel === "card" && <Category idUserWallet={idUserWallet} />}
       {panel === "expenses" && (
