@@ -12,10 +12,13 @@ import {
   ReferenceLine,
   ReferenceDot,
 } from "recharts";
+import { TriangleAlertIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/helpers/currency";
 import { formatDateShort } from "@/helpers/date";
-import { formatMonthLong } from "@/helpers/month";
+import { formatMonthLong, formatMonthShort, parseMonthKey, toMonthKey } from "@/helpers/month";
+import type { MissingInvoice } from "@/helpers/invoice";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import type { ChartRange, DailyBalance } from "./types";
 import { daysUntilEndOfWeeks, toDailyPoints, toMonthlyPoints } from "./simulate";
@@ -117,15 +120,47 @@ interface CashFlowChartProps {
   /** Daily projection from today through the end of the sixth month ahead. */
   projection: DailyBalance[];
   initialBalance: number;
+  /** Invoices with no launched amount yet, marked where they are due. */
+  missingInvoices: MissingInvoice[];
   isLoading: boolean;
 }
+
+/** Groups missing invoices by a key (due day or month), keeping the order and the card names. */
+function groupMissing(
+  missing: MissingInvoice[],
+  keyOf: (m: MissingInvoice) => string,
+): { key: string; cards: string[] }[] {
+  const groups = new Map<string, string[]>();
+  for (const m of missing) groups.set(keyOf(m), [...(groups.get(keyOf(m)) ?? []), m.cardName]);
+  return Array.from(groups, ([key, cards]) => ({ key, cards }));
+}
+
+const MISSING_LINE = {
+  stroke: "var(--warning)",
+  strokeWidth: 1.5,
+  strokeDasharray: "2 3",
+} as const;
+
+const MISSING_LABEL = {
+  value: "sem fatura",
+  position: "insideBottomLeft",
+  offset: 6,
+  fontSize: 11,
+  fontWeight: 600,
+  fill: "var(--warning)",
+} as const;
 
 /**
  * Projected balance chart with two ranges: the next 9 weeks, day by day (step chart, with a line
  * where each month starts), and the next 6 months (end-of-month line plus each month's lowest
  * balance).
  */
-export function CashFlowChart({ projection, initialBalance, isLoading }: CashFlowChartProps) {
+export function CashFlowChart({
+  projection,
+  initialBalance,
+  missingInvoices,
+  isLoading,
+}: CashFlowChartProps) {
   const [range, setRange] = useState<ChartRange>("nine-weeks");
   const { ref, size, isReady } = useContainerSize();
 
@@ -151,6 +186,27 @@ export function CashFlowChart({ projection, initialBalance, isLoading }: CashFlo
         .filter((d) => d.date.getDate() === 1)
         .map((d) => ({ x: formatDateShort(d.date), label: formatMonthLong(d.date) })),
     [daily],
+  );
+
+  /** Missing invoices due inside the range shown (the 6 months leave out the current one). */
+  const visibleMissing = useMemo(() => {
+    const first = daily[0]?.date;
+    const end = daily[daily.length - 1]?.date;
+    if (!first || !end) return [];
+    const currentMonth = toMonthKey(first);
+    return missingInvoices.filter(
+      (m) => m.dueDate <= end && (range === "nine-weeks" || m.monthKey !== currentMonth),
+    );
+  }, [range, daily, missingInvoices]);
+
+  const missingByDay = useMemo(
+    () => groupMissing(visibleMissing, (m) => formatDateShort(m.dueDate)),
+    [visibleMissing],
+  );
+
+  const missingByMonth = useMemo(
+    () => groupMissing(visibleMissing, (m) => formatMonthShort(parseMonthKey(m.monthKey))),
+    [visibleMissing],
   );
 
   const lowest = useMemo(() => {
@@ -273,6 +329,14 @@ export function CashFlowChart({ projection, initialBalance, isLoading }: CashFlo
                   }}
                 />
               ))}
+              {missingByDay.map((m) => (
+                <ReferenceLine
+                  key={`missing-${m.key}`}
+                  x={m.key}
+                  {...MISSING_LINE}
+                  label={MISSING_LABEL}
+                />
+              ))}
               <Area
                 type="stepAfter"
                 dataKey="value"
@@ -327,6 +391,14 @@ export function CashFlowChart({ projection, initialBalance, isLoading }: CashFlo
                 )}
               />
               <ReferenceLine y={0} stroke="var(--muted-foreground)" strokeDasharray="4 4" />
+              {missingByMonth.map((m) => (
+                <ReferenceLine
+                  key={`missing-${m.key}`}
+                  x={m.key}
+                  {...MISSING_LINE}
+                  label={MISSING_LABEL}
+                />
+              ))}
               <Area
                 type="linear"
                 dataKey="value"
@@ -350,6 +422,19 @@ export function CashFlowChart({ projection, initialBalance, isLoading }: CashFlo
           )}
         </div>
       </div>
+
+      {missingByMonth.length > 0 && (
+        <Alert variant="warning">
+          <TriangleAlertIcon />
+          <AlertTitle>Fatura ainda não lançada</AlertTitle>
+          <AlertDescription>
+            <p>
+              {missingByMonth.map((m) => `${m.key}: ${m.cards.join(", ")}`).join(" · ")}. Até
+              lançar o valor, esses meses só contam as recorrências do cartão.
+            </p>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {range === "six-months" && (
         <div className="flex flex-wrap gap-5 text-xs text-muted-foreground">

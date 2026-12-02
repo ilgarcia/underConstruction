@@ -22,7 +22,7 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 1. Tabelas que não existem (definição completa, igual às migrations 0001 a 0004)
+-- 1. Tabelas que não existem (definição completa, igual às migrations 0001 a 0007)
 -- ---------------------------------------------------------------------------
 
 create table if not exists tbl_allowed_users (
@@ -85,8 +85,12 @@ create table if not exists tbl_extra_expenses (
   dt_start_month date not null default date_trunc('month', now())::date
     check (extract(day from dt_start_month) = 1),
   nr_months smallint check (nr_months is null or nr_months > 0),
+  -- frequência anual (migration 0005): 'yearly' entra só no mês de dt_start_month, todo ano
+  ds_frequency text not null default 'monthly',
   dt_created timestamptz not null default now(),
-  dt_updated timestamptz not null default now()
+  dt_updated timestamptz not null default now(),
+  constraint tbl_extra_expenses_ds_frequency_check check (ds_frequency in ('monthly', 'yearly')
+    and (ds_frequency = 'monthly' or nr_months is null))
 );
 
 create table if not exists tbl_receivables (
@@ -98,8 +102,12 @@ create table if not exists tbl_receivables (
   dt_start_month date not null default date_trunc('month', now())::date
     check (extract(day from dt_start_month) = 1),
   nr_months smallint check (nr_months is null or nr_months > 0),
+  -- frequência anual (migration 0005): 'yearly' entra só no mês de dt_start_month, todo ano
+  ds_frequency text not null default 'monthly',
   dt_created timestamptz not null default now(),
-  dt_updated timestamptz not null default now()
+  dt_updated timestamptz not null default now(),
+  constraint tbl_receivables_ds_frequency_check check (ds_frequency in ('monthly', 'yearly')
+    and (ds_frequency = 'monthly' or nr_months is null))
 );
 
 create table if not exists tbl_credit_cards (
@@ -143,6 +151,48 @@ create table if not exists tbl_expense_payments (
   unique (id_expense, dt_month)
 );
 
+-- Igual à migration 0006: histórico do mês, uma linha por carteira e mês
+create table if not exists tbl_month_snapshots (
+  id_month_snapshot uuid primary key default gen_random_uuid(),
+  id_user_wallet uuid not null references tbl_user_wallet (id_user_wallet) on delete cascade,
+  dt_month date not null check (extract(day from dt_month) = 1),
+  vl_receivables numeric(14, 2) not null default 0 check (vl_receivables >= 0),
+  nr_receivables smallint not null default 0 check (nr_receivables >= 0),
+  vl_expenses numeric(14, 2) not null default 0 check (vl_expenses >= 0),
+  nr_expenses smallint not null default 0 check (nr_expenses >= 0),
+  vl_card numeric(14, 2) not null default 0 check (vl_card >= 0),
+  nr_card smallint not null default 0 check (nr_card >= 0),
+  vl_extra numeric(14, 2) not null default 0 check (vl_extra >= 0),
+  nr_extra smallint not null default 0 check (nr_extra >= 0),
+  vl_closing numeric(14, 2) not null,
+  vl_lowest numeric(14, 2) not null,
+  dt_lowest date not null,
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now(),
+  unique (id_user_wallet, dt_month)
+);
+
+-- Igual à migration 0007: módulos ligados por carteira e o vale-refeição
+create table if not exists tbl_wallet_modules (
+  id_wallet_module uuid primary key default gen_random_uuid(),
+  id_user_wallet uuid not null references tbl_user_wallet (id_user_wallet) on delete cascade,
+  ds_module text not null check (ds_module ~ '^[a-z_]+$'),
+  fl_enabled boolean not null default false,
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now(),
+  unique (id_user_wallet, ds_module)
+);
+
+create table if not exists tbl_meal_vouchers (
+  id_meal_voucher uuid primary key default gen_random_uuid(),
+  id_user_wallet uuid not null unique references tbl_user_wallet (id_user_wallet) on delete cascade,
+  vl_balance numeric(14, 2) not null default 0 check (vl_balance >= 0),
+  vl_amount numeric(14, 2) not null default 0 check (vl_amount >= 0),
+  vl_day smallint not null default 1 check (vl_day between 1 and 31),
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now()
+);
+
 -- ---------------------------------------------------------------------------
 -- 2. Tabelas que já existiam: colunas, chaves, checks
 -- ---------------------------------------------------------------------------
@@ -159,7 +209,8 @@ declare
   v_tables text[] := array[
     'tbl_allowed_users', 'tbl_users', 'tbl_user_wallet', 'tbl_wallet_members',
     'tbl_expenses', 'tbl_extra_expenses', 'tbl_receivables', 'tbl_credit_cards',
-    'tbl_credit_card_balances', 'tbl_credit_card_invoices', 'tbl_expense_payments'
+    'tbl_credit_card_balances', 'tbl_credit_card_invoices', 'tbl_expense_payments',
+    'tbl_month_snapshots', 'tbl_wallet_modules', 'tbl_meal_vouchers'
   ];
   t text;
 begin
@@ -196,6 +247,7 @@ begin
       ('tbl_extra_expenses', 'vl_day', 'smallint', true, null),
       ('tbl_extra_expenses', 'dt_start_month', 'date', true, 'date_trunc(''month'', now())::date'),
       ('tbl_extra_expenses', 'nr_months', 'smallint', false, null),
+      ('tbl_extra_expenses', 'ds_frequency', 'text', true, '''monthly'''),
       ('tbl_receivables', 'id_receivable', 'uuid', true, 'gen_random_uuid()'),
       ('tbl_receivables', 'id_user_wallet', 'uuid', true, null),
       ('tbl_receivables', 'ds_description', 'text', true, null),
@@ -203,6 +255,7 @@ begin
       ('tbl_receivables', 'vl_day', 'smallint', true, null),
       ('tbl_receivables', 'dt_start_month', 'date', true, 'date_trunc(''month'', now())::date'),
       ('tbl_receivables', 'nr_months', 'smallint', false, null),
+      ('tbl_receivables', 'ds_frequency', 'text', true, '''monthly'''),
       ('tbl_credit_cards', 'id_credit_card', 'uuid', true, 'gen_random_uuid()'),
       ('tbl_credit_cards', 'id_user_wallet', 'uuid', true, null),
       ('tbl_credit_cards', 'ds_description', 'text', true, null),
@@ -220,7 +273,30 @@ begin
       ('tbl_expense_payments', 'id_expense_payment', 'uuid', true, 'gen_random_uuid()'),
       ('tbl_expense_payments', 'id_expense', 'uuid', true, null),
       ('tbl_expense_payments', 'dt_month', 'date', true, null),
-      ('tbl_expense_payments', 'dt_paid', 'date', true, 'current_date')
+      ('tbl_expense_payments', 'dt_paid', 'date', true, 'current_date'),
+      ('tbl_month_snapshots', 'id_month_snapshot', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_month_snapshots', 'id_user_wallet', 'uuid', true, null),
+      ('tbl_month_snapshots', 'dt_month', 'date', true, null),
+      ('tbl_month_snapshots', 'vl_receivables', 'numeric(14,2)', true, '0'),
+      ('tbl_month_snapshots', 'nr_receivables', 'smallint', true, '0'),
+      ('tbl_month_snapshots', 'vl_expenses', 'numeric(14,2)', true, '0'),
+      ('tbl_month_snapshots', 'nr_expenses', 'smallint', true, '0'),
+      ('tbl_month_snapshots', 'vl_card', 'numeric(14,2)', true, '0'),
+      ('tbl_month_snapshots', 'nr_card', 'smallint', true, '0'),
+      ('tbl_month_snapshots', 'vl_extra', 'numeric(14,2)', true, '0'),
+      ('tbl_month_snapshots', 'nr_extra', 'smallint', true, '0'),
+      ('tbl_month_snapshots', 'vl_closing', 'numeric(14,2)', true, null),
+      ('tbl_month_snapshots', 'vl_lowest', 'numeric(14,2)', true, null),
+      ('tbl_month_snapshots', 'dt_lowest', 'date', true, null),
+      ('tbl_wallet_modules', 'id_wallet_module', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_wallet_modules', 'id_user_wallet', 'uuid', true, null),
+      ('tbl_wallet_modules', 'ds_module', 'text', true, null),
+      ('tbl_wallet_modules', 'fl_enabled', 'boolean', true, 'false'),
+      ('tbl_meal_vouchers', 'id_meal_voucher', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_meal_vouchers', 'id_user_wallet', 'uuid', true, null),
+      ('tbl_meal_vouchers', 'vl_balance', 'numeric(14,2)', true, '0'),
+      ('tbl_meal_vouchers', 'vl_amount', 'numeric(14,2)', true, '0'),
+      ('tbl_meal_vouchers', 'vl_day', 'smallint', true, '1')
     ) v(tbl, col, typ, nn, def)
     union all
     select t2, c, 'timestamp with time zone', true, 'now()'
@@ -281,7 +357,8 @@ begin
         'id_allowed_user', 'id_user', 'id_user_wallet', 'id_wallet_member', 'id_expense',
         'id_extra_expense', 'id_receivable', 'id_credit_card', 'id_credit_card_balance',
         'id_credit_card_invoice', 'id_expense_payment', 'ds_email', 'ds_description',
-        'vl_amount', 'vl_day', 'dt_month'
+        'vl_amount', 'vl_day', 'dt_month', 'id_month_snapshot', 'vl_closing', 'vl_lowest',
+        'dt_lowest', 'id_wallet_module', 'ds_module', 'id_meal_voucher'
       )
   loop
     execute format('alter table %I alter column %I drop not null', r.tbl, r.col);
@@ -297,7 +374,10 @@ begin
       when 'tbl_receivables' then 'id_receivable' when 'tbl_credit_cards' then 'id_credit_card'
       when 'tbl_credit_card_balances' then 'id_credit_card_balance'
       when 'tbl_credit_card_invoices' then 'id_credit_card_invoice'
-      when 'tbl_expense_payments' then 'id_expense_payment' end;
+      when 'tbl_expense_payments' then 'id_expense_payment'
+      when 'tbl_month_snapshots' then 'id_month_snapshot'
+      when 'tbl_wallet_modules' then 'id_wallet_module'
+      when 'tbl_meal_vouchers' then 'id_meal_voucher' end;
     if not exists (select 1 from pg_constraint
                    where conrelid = ('public.' || t)::regclass and contype = 'p') then
       begin
@@ -310,7 +390,8 @@ begin
   end loop;
 
   -- 2d. Unique (o login faz upsert por ds_email; as faturas, por cartão + mês;
-  --     os pagamentos de contas fixas, por conta + mês)
+  --     os pagamentos de contas fixas, por conta + mês; o histórico, por carteira + mês;
+  --     os módulos, por carteira + módulo; o vale-refeição, um por carteira)
   for r in
     select * from (values
       ('tbl_allowed_users', array['ds_email']),
@@ -318,7 +399,10 @@ begin
       ('tbl_user_wallet', array['id_user']),
       ('tbl_wallet_members', array['id_user_wallet', 'id_user']),
       ('tbl_credit_card_invoices', array['id_credit_card', 'dt_month']),
-      ('tbl_expense_payments', array['id_expense', 'dt_month'])
+      ('tbl_expense_payments', array['id_expense', 'dt_month']),
+      ('tbl_month_snapshots', array['id_user_wallet', 'dt_month']),
+      ('tbl_wallet_modules', array['id_user_wallet', 'ds_module']),
+      ('tbl_meal_vouchers', array['id_user_wallet'])
     ) v(tbl, cols)
   loop
     if not exists (
@@ -353,7 +437,10 @@ begin
       ('tbl_credit_cards', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
       ('tbl_credit_card_balances', 'id_credit_card', 'tbl_credit_cards', 'id_credit_card'),
       ('tbl_credit_card_invoices', 'id_credit_card', 'tbl_credit_cards', 'id_credit_card'),
-      ('tbl_expense_payments', 'id_expense', 'tbl_expenses', 'id_expense')
+      ('tbl_expense_payments', 'id_expense', 'tbl_expenses', 'id_expense'),
+      ('tbl_month_snapshots', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
+      ('tbl_wallet_modules', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
+      ('tbl_meal_vouchers', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet')
     ) v(tbl, col, ref_tbl, ref_col)
   loop
     if not exists (
@@ -425,13 +512,30 @@ begin
       ('tbl_receivables', 'vl_day', 'vl_day between 1 and 31'),
       ('tbl_receivables', 'dt_start_month', 'extract(day from dt_start_month) = 1'),
       ('tbl_receivables', 'nr_months', 'nr_months is null or nr_months > 0'),
+      ('tbl_extra_expenses', 'ds_frequency',
+       'ds_frequency in (''monthly'', ''yearly'') and (ds_frequency = ''monthly'' or nr_months is null)'),
+      ('tbl_receivables', 'ds_frequency',
+       'ds_frequency in (''monthly'', ''yearly'') and (ds_frequency = ''monthly'' or nr_months is null)'),
       ('tbl_credit_cards', 'vl_day', 'vl_day between 1 and 31'),
       ('tbl_credit_cards', 'dt_day_closing', 'dt_day_closing between 1 and 31'),
       ('tbl_credit_card_balances', 'vl_amount', 'vl_amount >= 0'),
       ('tbl_credit_card_balances', 'vl_day', 'vl_day between 1 and 31'),
       ('tbl_credit_card_invoices', 'dt_month', 'extract(day from dt_month) = 1'),
       ('tbl_credit_card_invoices', 'vl_amount', 'vl_amount >= 0'),
-      ('tbl_expense_payments', 'dt_month', 'extract(day from dt_month) = 1')
+      ('tbl_expense_payments', 'dt_month', 'extract(day from dt_month) = 1'),
+      ('tbl_month_snapshots', 'dt_month', 'extract(day from dt_month) = 1'),
+      ('tbl_month_snapshots', 'vl_receivables', 'vl_receivables >= 0'),
+      ('tbl_month_snapshots', 'nr_receivables', 'nr_receivables >= 0'),
+      ('tbl_month_snapshots', 'vl_expenses', 'vl_expenses >= 0'),
+      ('tbl_month_snapshots', 'nr_expenses', 'nr_expenses >= 0'),
+      ('tbl_month_snapshots', 'vl_card', 'vl_card >= 0'),
+      ('tbl_month_snapshots', 'nr_card', 'nr_card >= 0'),
+      ('tbl_month_snapshots', 'vl_extra', 'vl_extra >= 0'),
+      ('tbl_month_snapshots', 'nr_extra', 'nr_extra >= 0'),
+      ('tbl_wallet_modules', 'ds_module', 'ds_module ~ ''^[a-z_]+$'''),
+      ('tbl_meal_vouchers', 'vl_balance', 'vl_balance >= 0'),
+      ('tbl_meal_vouchers', 'vl_amount', 'vl_amount >= 0'),
+      ('tbl_meal_vouchers', 'vl_day', 'vl_day between 1 and 31')
     ) v(tbl, col, expr)
   loop
     if not exists (
@@ -470,7 +574,8 @@ begin
   foreach t in array array[
     'tbl_allowed_users', 'tbl_users', 'tbl_user_wallet', 'tbl_wallet_members',
     'tbl_expenses', 'tbl_extra_expenses', 'tbl_receivables', 'tbl_credit_cards',
-    'tbl_credit_card_balances', 'tbl_credit_card_invoices', 'tbl_expense_payments'
+    'tbl_credit_card_balances', 'tbl_credit_card_invoices', 'tbl_expense_payments',
+    'tbl_month_snapshots', 'tbl_wallet_modules', 'tbl_meal_vouchers'
   ]
   loop
     execute format(

@@ -58,9 +58,9 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - **Do not put app logic in `ui/`**: `src/components/ui/` holds only generic primitives.
   Compositions with app behavior (e.g. `Sidebar`, `MobileNav`, `UserProfile`) live in
   `src/components/custom/` and import from `@/components/ui/*`.
-- **Current primitives**: avatar, button, calendar, card, chart, checkbox, dialog,
+- **Current primitives**: alert, avatar, breadcrumb, button, calendar, card, chart, checkbox, dialog,
   dropdown-menu, form, input, input-group, label, popover, progress, select, sheet, sonner, spinner,
-  table, tabs, textarea, tooltip.
+  switch, table, tabs, textarea, tooltip.
 
 ## 3. State Management
 

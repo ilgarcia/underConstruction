@@ -106,7 +106,64 @@ function getPendingRecurring(
     .reduce((sum, c) => sum + Number(c.vl_amount), 0);
 }
 
-export type { UpcomingInvoice, RecurringCharge };
+interface InvoiceCard {
+  id_credit_card: string;
+  ds_description: string;
+  /** Payment day. */
+  vl_day: number;
+}
+
+interface LaunchedInvoice {
+  id_credit_card: string;
+  /** Due month, "YYYY-MM-01". */
+  dt_month: string;
+}
+
+interface MissingInvoice {
+  idCreditCard: string;
+  cardName: string;
+  /** Due month as "YYYY-MM-01". */
+  monthKey: string;
+  dueDate: Date;
+}
+
+/**
+ * Invoices due from `startDate` through `endDate` with no launched amount yet. The user types
+ * each month's invoice by hand, so a month that enters the projection window without one is
+ * projected with the recurring charges only and needs a reminder. A launched 0 counts as launched.
+ */
+function getMissingInvoices(
+  cards: InvoiceCard[],
+  launched: LaunchedInvoice[],
+  startDate: Date,
+  endDate: Date,
+): MissingInvoice[] {
+  const months =
+    (endDate.getFullYear() - startDate.getFullYear()) * 12 +
+    (endDate.getMonth() - startDate.getMonth()) +
+    2;
+  const missing: MissingInvoice[] = [];
+
+  for (const card of cards) {
+    for (const { monthKey, dueDate } of getUpcomingInvoices(card.vl_day, startDate, months)) {
+      if (dueDate > endDate) break;
+      const isLaunched = launched.some(
+        (i) => i.id_credit_card === card.id_credit_card && i.dt_month === monthKey,
+      );
+      if (isLaunched) continue;
+      missing.push({
+        idCreditCard: card.id_credit_card,
+        cardName: card.ds_description,
+        monthKey,
+        dueDate,
+      });
+    }
+  }
+
+  return missing.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
+}
+
+export type { UpcomingInvoice, RecurringCharge, MissingInvoice };
 export {
   dayInMonth,
   getUpcomingInvoices,
@@ -114,4 +171,5 @@ export {
   isInvoiceClosed,
   getChargeDateInInvoice,
   getPendingRecurring,
+  getMissingInvoices,
 };

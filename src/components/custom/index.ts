@@ -25,6 +25,9 @@ export * from "./input/types";
 export * from "./page/index";
 export * from "./page/types";
 
+export * from "./page-breadcrumb/index";
+export * from "./page-breadcrumb/types";
+
 export * from "./dropdown/index";
 export * from "./dropdown/types";
 

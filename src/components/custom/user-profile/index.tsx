@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Moon, Sun, User as UserIcon, LogOut, Users } from "lucide-react";
+import { Blocks, Moon, Sun, User as UserIcon, LogOut, Users } from "lucide-react";
 import { useTheme } from "next-themes";
 import { signOut } from "next-auth/react";
 import {
@@ -48,6 +48,13 @@ export function UserProfile({ user }: UserProfileProps) {
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator className="my-2" />
+
+          <DropdownMenuItem asChild className="cursor-pointer py-3 rounded-none my-1">
+            <Link href="/modules">
+              <Blocks className="mr-2 h-4 w-4" />
+              <span className="text-sm">Módulos</span>
+            </Link>
+          </DropdownMenuItem>
 
           {showAdmin && (
             <DropdownMenuItem asChild className="cursor-pointer py-3 rounded-none my-1">

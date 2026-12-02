@@ -50,7 +50,10 @@ export interface TransactionManagerProps<
   listTitle?: string;
   idKey: K;
   manager: TransactionManagerStore<T, K>;
-  /** Adds "Frequência / Quantidade de meses / A partir de" (receivables, extra expenses). */
+  /**
+   * Adds "Frequência / Quantidade de meses / A partir de" (receivables, extra expenses).
+   * Frequência can be every month, a number of months or every year.
+   */
   withFrequency?: boolean;
   onSubmit?: (data: TransactionData) => void;
   onEditChange?: EditChangeHandler<T>;

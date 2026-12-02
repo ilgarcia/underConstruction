@@ -34,8 +34,9 @@ const baseColumns: ListColumn<TransactionItem>[] = [
 
 const frequencyColumn: ListColumn<TransactionItem> = {
   header: "Frequência",
-  render: ({ dt_start_month, nr_months }) =>
-    dt_start_month && describeFrequency({ dt_start_month, nr_months: nr_months ?? null }),
+  render: ({ dt_start_month, nr_months, ds_frequency }) =>
+    dt_start_month &&
+    describeFrequency({ dt_start_month, nr_months: nr_months ?? null, ds_frequency }),
   className: "text-xs text-muted-foreground whitespace-nowrap",
 };
 
@@ -50,6 +51,12 @@ const getDefaultValues = (): TransactionInput => ({
   nr_months: 1,
   dt_start_month: toMonthKey(new Date()),
 });
+
+/** Which "Frequência" option an item saved with these columns shows. */
+const toFormFrequency = (item: TransactionItem): TransactionInput["frequency"] => {
+  if (item.ds_frequency === "yearly") return "yearly";
+  return item.nr_months ? "months" : "always";
+};
 
 const errorMessage = (err: unknown, fallback: string): string =>
   err instanceof Error && err.message ? err.message : fallback;
@@ -89,6 +96,7 @@ export function TransactionManager<
     ...(withFrequency && {
       dt_start_month: data.dt_start_month,
       nr_months: data.frequency === "months" ? data.nr_months : null,
+      ds_frequency: data.frequency === "yearly" ? "yearly" : "monthly",
     }),
   });
 
@@ -141,7 +149,7 @@ export function TransactionManager<
       description: item.ds_description,
       value: item.vl_amount,
       ...(withFrequency && {
-        frequency: item.nr_months ? "months" : "always",
+        frequency: toFormFrequency(item),
         nr_months: item.nr_months ?? 1,
         dt_start_month: item.dt_start_month,
       }),
@@ -173,6 +181,7 @@ export function TransactionManager<
           ...(withFrequency && {
             dt_start_month: item.dt_start_month,
             nr_months: item.nr_months,
+            ds_frequency: item.ds_frequency,
           }),
         })),
       );

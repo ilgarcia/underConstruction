@@ -33,8 +33,9 @@ function getMonthOptions(editingStartMonth?: string): string[] {
 }
 
 /**
- * FrequencyFields - Second form row for items that repeat: every month ("Todo mês") or for a
- * number of months ("Por alguns meses"), starting at a given month.
+ * FrequencyFields - Second form row for items that repeat: every month ("Todo mês"), for a
+ * number of months ("Por alguns meses") or once a year ("Todo ano", e.g. IPVA, IPTU, 13º),
+ * starting at a given month. A yearly item falls again in that same month every year.
  */
 export function FrequencyFields({ control, editingStartMonth }: FrequencyFieldsProps) {
   const frequency = useWatch({ control, name: "frequency" });
@@ -57,6 +58,7 @@ export function FrequencyFields({ control, editingStartMonth }: FrequencyFieldsP
               <SelectContent>
                 <SelectItem value="always">Todo mês</SelectItem>
                 <SelectItem value="months">Por alguns meses</SelectItem>
+                <SelectItem value="yearly">Todo ano</SelectItem>
               </SelectContent>
             </Select>
             <FormMessage />
@@ -97,7 +99,9 @@ export function FrequencyFields({ control, editingStartMonth }: FrequencyFieldsP
         name="dt_start_month"
         render={({ field }) => (
           <FormItem className="flex flex-col space-y-2 flex-[1_1_140px]">
-            <FormLabel className={labelClass}>A partir de</FormLabel>
+            <FormLabel className={labelClass}>
+              {frequency === "yearly" ? "Mês (primeira vez)" : "A partir de"}
+            </FormLabel>
             <Select value={field.value} onValueChange={field.onChange}>
               <FormControl>
                 <SelectTrigger className={triggerClass}>

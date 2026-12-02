@@ -3,7 +3,7 @@ import type {
   CreateFrequencyParams,
   UseCashFlowListResult,
 } from "@/hooks/cash-flow/types";
-import type { MonthlyFrequency } from "@/helpers/month";
+import type { FrequencyKind, MonthlyFrequency } from "@/helpers/month";
 import type { TransactionManagerStore } from "@/components/form/cash-flow-form/quick-transaction/transaction-manager/types";
 
 interface ReceivableRecord extends BaseTransactionRecord, MonthlyFrequency {
@@ -17,6 +17,7 @@ interface ReceivableUpdatePayload {
   vl_day?: number;
   dt_start_month?: string;
   nr_months?: number | null;
+  ds_frequency?: FrequencyKind;
 }
 
 interface UseReceivableCreateResult {
