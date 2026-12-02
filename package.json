@@ -9,7 +9,9 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "test:watch": "jest --watch"
+    "test:watch": "jest --watch",
+    "email:dev": "email dev --dir src/emails --port 3001",
+    "email:test": "node scripts/email-test.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.2",
@@ -27,8 +29,10 @@
     "react": "19.3.1",
     "react-day-picker": "^9.14.0",
     "react-dom": "19.3.1",
+    "react-email": "^6.11.18",
     "react-hook-form": "^7.91.0",
     "recharts": "^3.10.1",
+    "resend": "^6.41.0",
     "shadcn": "^4.22.1",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.0",

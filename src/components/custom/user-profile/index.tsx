@@ -1,6 +1,7 @@
 "use client";
 
-import { Moon, Sun, User as UserIcon, LogOut } from "lucide-react";
+import Link from "next/link";
+import { Moon, Sun, User as UserIcon, LogOut, Users } from "lucide-react";
 import { useTheme } from "next-themes";
 import { signOut } from "next-auth/react";
 import {
@@ -12,10 +13,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { useUser } from "@/hooks/user";
+import { canManageAccess } from "@/helpers/access";
 import { UserProfileProps } from "./types";
 
 export function UserProfile({ user }: UserProfileProps) {
   const { setTheme, theme } = useTheme();
+  // Admin entry: only owners and administrators (the /admin page and API check again)
+  const { ds_role } = useUser();
+  const showAdmin = canManageAccess(ds_role);
 
   return (
     <div className="flex flex-col items-center gap-4 px-2 py-6 mt-auto">
@@ -42,6 +48,15 @@ export function UserProfile({ user }: UserProfileProps) {
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator className="my-2" />
+
+          {showAdmin && (
+            <DropdownMenuItem asChild className="cursor-pointer py-3 rounded-none my-1">
+              <Link href="/admin">
+                <Users className="mr-2 h-4 w-4" />
+                <span className="text-sm">Admin</span>
+              </Link>
+            </DropdownMenuItem>
+          )}
 
           <DropdownMenuItem onClick={() => setTheme(theme === "dark" ? "light" : "dark")} className="cursor-pointer py-3 rounded-none my-1">
             {theme === "dark" ? <Sun className="mr-2 h-4 w-4" /> : <Moon className="mr-2 h-4 w-4" />}

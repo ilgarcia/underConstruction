@@ -10,7 +10,14 @@ import { formatDateShort, toYMD } from "@/helpers/date";
 import { dayInMonth, getPendingRecurring, getUpcomingInvoices } from "@/helpers/invoice";
 import { filterUnpaidExpenses, type ExpensePaymentRef } from "@/helpers/expense-payment";
 import { formatMonthShort, isActiveInMonth, toMonthKey } from "@/helpers/month";
-import type { ChartDataPoint, DailyBalance, MonthlyDataPoint } from "./types";
+import type {
+  CashFlowEvent,
+  CashFlowKind,
+  ChartDataPoint,
+  DailyBalance,
+  MonthlyDataPoint,
+  MonthSummary,
+} from "./types";
 
 interface SimulationInput {
   startDate: Date;
@@ -27,15 +34,23 @@ interface SimulationInput {
 }
 
 interface DayItem {
+  ds_description: string;
   vl_day: number;
   vl_amount: number;
 }
 
-/** Sum of the items that fall on `date` (day 31 falls on the last day of shorter months). */
-function sumOnDay<T extends DayItem>(items: T[], date: Date): number {
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** Items that fall on `date` (day 31 falls on the last day of shorter months), as events. */
+function eventsOnDay<T extends DayItem>(
+  items: T[],
+  date: Date,
+  kind: CashFlowKind,
+  sign: 1 | -1,
+): CashFlowEvent[] {
   return items
     .filter((i) => dayInMonth(date.getFullYear(), date.getMonth(), i.vl_day).getDate() === date.getDate())
-    .reduce((sum, i) => sum + Number(i.vl_amount), 0);
+    .map((i) => ({ kind, description: i.ds_description, amount: sign * Number(i.vl_amount) }));
 }
 
 /**
@@ -60,8 +75,8 @@ function simulateCashFlow({
   let balance = initialBalance;
   const monthsAhead = Math.ceil(days / 28) + 1;
 
-  // Amount to pay on each date, across every card
-  const payments = new Map<string, number>();
+  // Invoices to pay on each date, across every card
+  const payments = new Map<string, CashFlowEvent[]>();
   for (const card of creditCards) {
     const cardCharges = creditCardBalances.filter((b) => b.id_credit_card === card.id_credit_card);
 
@@ -79,7 +94,13 @@ function simulateCashFlow({
         startDate,
       );
       const amount = Number(launched?.vl_amount ?? 0) + recurring;
-      payments.set(key, (payments.get(key) ?? 0) + amount);
+      if (amount === 0) continue;
+      const event: CashFlowEvent = {
+        kind: "card",
+        description: `Fatura ${card.ds_description}`,
+        amount: -amount,
+      };
+      payments.set(key, [...(payments.get(key) ?? []), event]);
     }
   }
 
@@ -88,12 +109,30 @@ function simulateCashFlow({
     date.setDate(startDate.getDate() + i);
     const monthKey = toMonthKey(date);
 
-    balance += sumOnDay(receivables.filter((r) => isActiveInMonth(r, monthKey)), date);
-    balance -= sumOnDay(filterUnpaidExpenses(expenses, expensePayments, monthKey), date);
-    balance -= sumOnDay(extraExpenses.filter((e) => isActiveInMonth(e, monthKey)), date);
-    balance -= payments.get(toYMD(date)) ?? 0;
+    const events = [
+      ...eventsOnDay(
+        receivables.filter((r) => isActiveInMonth(r, monthKey)),
+        date,
+        "receivable",
+        1,
+      ),
+      ...eventsOnDay(
+        filterUnpaidExpenses(expenses, expensePayments, monthKey),
+        date,
+        "expense",
+        -1,
+      ),
+      ...eventsOnDay(
+        extraExpenses.filter((e) => isActiveInMonth(e, monthKey)),
+        date,
+        "extra",
+        -1,
+      ),
+      ...(payments.get(toYMD(date)) ?? []),
+    ];
+    balance += events.reduce((sum, e) => sum + e.amount, 0);
 
-    result.push({ date, value: Math.round(balance) });
+    result.push({ date, value: Math.round(balance), events });
   }
 
   return result;
@@ -102,8 +141,16 @@ function simulateCashFlow({
 /** Number of days from `startDate` until the end of the month `months` months ahead. */
 function daysUntilEndOfMonth(startDate: Date, months: number): number {
   const end = new Date(startDate.getFullYear(), startDate.getMonth() + months + 1, 0);
-  const msPerDay = 24 * 60 * 60 * 1000;
-  return Math.round((end.getTime() - startDate.getTime()) / msPerDay) + 1;
+  return Math.round((end.getTime() - startDate.getTime()) / MS_PER_DAY) + 1;
+}
+
+/**
+ * Number of days from `startDate` until the Sunday that closes `weeks` weeks counted from the
+ * Monday of the current week, so the chart always ends on a full week.
+ */
+function daysUntilEndOfWeeks(startDate: Date, weeks: number): number {
+  const sinceMonday = (startDate.getDay() + 6) % 7;
+  return weeks * 7 - sinceMonday;
 }
 
 function toDailyPoints(daily: DailyBalance[]): ChartDataPoint[] {
@@ -130,4 +177,75 @@ function toMonthlyPoints(daily: DailyBalance[]): MonthlyDataPoint[] {
   return Array.from(months.values());
 }
 
-export { simulateCashFlow, daysUntilEndOfMonth, toDailyPoints, toMonthlyPoints };
+const TOP_OUTFLOWS = 2;
+
+/**
+ * Summarizes the first `count` months of a projection by kind of movement: the current month
+ * from the start date, the next ones in full (as far as the projection goes).
+ */
+function toMonthSummaries(
+  daily: DailyBalance[],
+  initialBalance: number,
+  count: number,
+): MonthSummary[] {
+  const summaries: MonthSummary[] = [];
+  let opening = initialBalance;
+
+  for (const d of daily) {
+    let current = summaries[summaries.length - 1];
+    const isNewMonth =
+      !current ||
+      current.month.getMonth() !== d.date.getMonth() ||
+      current.month.getFullYear() !== d.date.getFullYear();
+
+    if (isNewMonth) {
+      if (summaries.length === count) break;
+      if (current) opening = current.closing;
+      current = {
+        month: new Date(d.date.getFullYear(), d.date.getMonth(), 1),
+        from: d.date,
+        to: d.date,
+        opening,
+        closing: d.value,
+        lowest: { date: d.date, value: d.value },
+        groups: {
+          receivable: { total: 0, count: 0 },
+          expense: { total: 0, count: 0 },
+          extra: { total: 0, count: 0 },
+          card: { total: 0, count: 0 },
+        },
+        topOutflows: [],
+        committedRatio: null,
+      };
+      summaries.push(current);
+    }
+
+    current.to = d.date;
+    current.closing = d.value;
+    if (d.value < current.lowest.value) current.lowest = { date: d.date, value: d.value };
+    for (const e of d.events) {
+      current.groups[e.kind].total += Math.abs(e.amount);
+      current.groups[e.kind].count += 1;
+      if (e.amount < 0) current.topOutflows.push(e);
+    }
+  }
+
+  return summaries.map((s) => {
+    const income = s.groups.receivable.total;
+    const outflow = s.groups.expense.total + s.groups.extra.total + s.groups.card.total;
+    return {
+      ...s,
+      topOutflows: [...s.topOutflows].sort((a, b) => a.amount - b.amount).slice(0, TOP_OUTFLOWS),
+      committedRatio: income > 0 ? outflow / income : null,
+    };
+  });
+}
+
+export {
+  simulateCashFlow,
+  daysUntilEndOfMonth,
+  daysUntilEndOfWeeks,
+  toDailyPoints,
+  toMonthlyPoints,
+  toMonthSummaries,
+};

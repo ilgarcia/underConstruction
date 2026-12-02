@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getRequiredSession } from "@/lib/api-auth";
+import { denyUnlessOwnWallet } from "@/lib/wallet-access";
 
 /**
  * GET /api/cash-flow
@@ -53,7 +54,7 @@ async function GET() {
  * Body: { id_user_wallet: string; vl_balance: number }
  */
 async function PATCH(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const body = await request.json() as {
@@ -62,6 +63,8 @@ async function PATCH(request: Request) {
   };
 
   const { id_user_wallet, vl_balance } = body;
+  const denied = await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]);
+  if (denied) return denied;
 
   if (!id_user_wallet || vl_balance === undefined) {
     return NextResponse.json(

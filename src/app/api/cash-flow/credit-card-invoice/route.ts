@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getRequiredSession } from "@/lib/api-auth";
+import { denyUnlessOwnCards, denyUnlessOwnWallet } from "@/lib/wallet-access";
 
 const MONTH_KEY = /^\d{4}-\d{2}-01$/;
 
@@ -9,11 +10,13 @@ const MONTH_KEY = /^\d{4}-\d{2}-01$/;
  * Fetches the invoice amounts of every card in a wallet.
  */
 export async function GET(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const { searchParams } = new URL(request.url);
   const id_user_wallet = searchParams.get("id_user_wallet");
+  const denied = await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]);
+  if (denied) return denied;
 
   if (!id_user_wallet) {
     return NextResponse.json({ error: "id_user_wallet is required" }, { status: 400 });
@@ -45,7 +48,7 @@ export async function GET(request: Request) {
  * Body: { id_credit_card: string; dt_month: "YYYY-MM-01"; vl_amount: number }
  */
 export async function PUT(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const { id_credit_card, dt_month, vl_amount } = (await request.json()) as {
@@ -54,6 +57,8 @@ export async function PUT(request: Request) {
     vl_amount: number;
   };
 
+  const denied = await denyUnlessOwnCards(session.user.id_user, [id_credit_card]);
+  if (denied) return denied;
   if (!id_credit_card || !MONTH_KEY.test(dt_month ?? "") || typeof vl_amount !== "number") {
     return NextResponse.json(
       { error: "id_credit_card, dt_month (YYYY-MM-01) and vl_amount are required" },

@@ -73,7 +73,8 @@
   --chart-3: hsl(15 60% 65%);
   --chart-4: hsl(10 60% 65%);
   --chart-5: hsl(5 60% 65%);
-  --radius: 0rem;
+  --radius: 0rem; /* Padrão do projeto: sem cantos arredondados */
+  --cell-radius: 0rem;
   --success: hsl(152 55% 28%);
   --sidebar: hsl(20 33% 98%);
   --sidebar-foreground: hsl(20 10% 15%);

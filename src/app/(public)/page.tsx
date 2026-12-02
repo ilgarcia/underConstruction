@@ -6,7 +6,8 @@ import { authOptions } from "@/lib/auth";
 export default async function Home() {
   const session = await getServerSession(authOptions);
 
-  if (session) {
+  // Só quem ainda tem acesso vai direto para o app (acesso removido fica no login)
+  if (session?.user?.id_user) {
     redirect("/cash-flow");
   }
 

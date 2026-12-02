@@ -11,6 +11,7 @@ export function Page({
   subtitle,
   children,
   onOptionChange,
+  showOptions = true,
 }: PageProps) {
   return (
     <div className="flex-1 w-full sm:p-2 bg-background flex flex-col">
@@ -25,7 +26,9 @@ export function Page({
             </section>
           </section>
 
-          <Dropdown options={DEFAULT_OPTIONS} onOptionChange={onOptionChange} />
+          {showOptions && (
+            <Dropdown options={DEFAULT_OPTIONS} onOptionChange={onOptionChange} />
+          )}
         </div>
 
         <div className={"flex-1 flex flex-col min-h-0"}>

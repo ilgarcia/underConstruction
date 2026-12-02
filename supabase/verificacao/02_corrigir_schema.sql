@@ -4,6 +4,7 @@
 -- triggers, RLS) e ajusta o que difere. Nunca usa DROP TABLE, DROP COLUMN ou DELETE.
 --
 -- ANTES DE RODAR: troque 'seu-email@gmail.com' (lá no fim) pelo seu e-mail do Google.
+-- Esse e-mail fica liberado e com o nível Proprietário (owner), que só se define pelo banco.
 -- Depois de rodar, rode de novo o 01_verificar_schema.sql para conferir.
 
 begin;
@@ -21,23 +22,28 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 1. Tabelas que não existem (definição completa, igual às migrations 0001 e 0002)
+-- 1. Tabelas que não existem (definição completa, igual às migrations 0001 a 0004)
 -- ---------------------------------------------------------------------------
 
 create table if not exists tbl_allowed_users (
   id_allowed_user uuid primary key default gen_random_uuid(),
-  ds_email text not null unique,
+  ds_email text not null unique check (ds_email = lower(ds_email)),
   ds_invite_status text not null default 'pending'
     check (ds_invite_status in ('pending', 'accepted', 'revoked')),
+  -- confirmação de conta por e-mail (migration 0004); o token só fica guardado como hash
+  ds_confirm_token_hash text,
+  dt_confirm_expires timestamptz,
+  dt_invite_sent timestamptz,
+  dt_confirmed timestamptz,
   dt_created timestamptz not null default now(),
   dt_updated timestamptz not null default now()
 );
 
 create table if not exists tbl_users (
   id_user uuid primary key default gen_random_uuid(),
-  ds_email text not null unique,
+  ds_email text not null unique check (ds_email = lower(ds_email)),
   ds_name text,
-  ds_role text not null default 'user' check (ds_role in ('user', 'admin')),
+  ds_role text not null default 'user' check (ds_role in ('owner', 'admin', 'user')),
   dt_created timestamptz not null default now(),
   dt_updated timestamptz not null default now()
 );
@@ -163,6 +169,10 @@ begin
       ('tbl_allowed_users', 'id_allowed_user', 'uuid', true, 'gen_random_uuid()'),
       ('tbl_allowed_users', 'ds_email', 'text', true, null),
       ('tbl_allowed_users', 'ds_invite_status', 'text', true, '''pending'''),
+      ('tbl_allowed_users', 'ds_confirm_token_hash', 'text', false, null),
+      ('tbl_allowed_users', 'dt_confirm_expires', 'timestamp with time zone', false, null),
+      ('tbl_allowed_users', 'dt_invite_sent', 'timestamp with time zone', false, null),
+      ('tbl_allowed_users', 'dt_confirmed', 'timestamp with time zone', false, null),
       ('tbl_users', 'id_user', 'uuid', true, 'gen_random_uuid()'),
       ('tbl_users', 'ds_email', 'text', true, null),
       ('tbl_users', 'ds_name', 'text', false, null),
@@ -378,10 +388,32 @@ begin
   end loop;
 
   -- 2f. Checks (NOT VALID: valem para linhas novas e editadas, sem barrar as antigas)
+
+  -- e-mails em minúsculas (pula os que repetiriam outro e-mail já em minúsculas)
+  update tbl_allowed_users a set ds_email = lower(a.ds_email)
+  where a.ds_email <> lower(a.ds_email)
+    and not exists (select 1 from tbl_allowed_users b where b.ds_email = lower(a.ds_email));
+  update tbl_users a set ds_email = lower(a.ds_email)
+  where a.ds_email <> lower(a.ds_email)
+    and not exists (select 1 from tbl_users b where b.ds_email = lower(a.ds_email));
+
+  -- check antigo de ds_role sem o nível Proprietário: sai e o loop abaixo recria
+  for v_con in
+    select k.conname from pg_constraint k
+    join pg_attribute a on a.attrelid = k.conrelid and a.attnum = any (k.conkey)
+    where k.conrelid = 'public.tbl_users'::regclass and k.contype = 'c' and a.attname = 'ds_role'
+      and pg_get_constraintdef(k.oid) not like '%owner%'
+  loop
+    execute format('alter table tbl_users drop constraint %I', v_con);
+    raise notice 'check de ds_role trocado para aceitar owner';
+  end loop;
+
   for r in
     select * from (values
       ('tbl_allowed_users', 'ds_invite_status', 'ds_invite_status in (''pending'', ''accepted'', ''revoked'')'),
-      ('tbl_users', 'ds_role', 'ds_role in (''user'', ''admin'')'),
+      ('tbl_users', 'ds_role', 'ds_role in (''owner'', ''admin'', ''user'')'),
+      ('tbl_allowed_users', 'ds_email', 'ds_email = lower(ds_email)'),
+      ('tbl_users', 'ds_email', 'ds_email = lower(ds_email)'),
       ('tbl_wallet_members', 'ds_permission', 'ds_permission in (''view'', ''edit'')'),
       ('tbl_expenses', 'vl_amount', 'vl_amount >= 0'),
       ('tbl_expenses', 'vl_day', 'vl_day between 1 and 31'),
@@ -426,6 +458,11 @@ create index if not exists idx_receivables_wallet on tbl_receivables (id_user_wa
 create index if not exists idx_credit_cards_wallet on tbl_credit_cards (id_user_wallet);
 create index if not exists idx_credit_card_balances_card on tbl_credit_card_balances (id_credit_card);
 
+-- Link de confirmação (migration 0004): um hash aponta para uma linha só
+create unique index if not exists tbl_allowed_users_ds_confirm_token_hash_key
+  on tbl_allowed_users (ds_confirm_token_hash)
+  where ds_confirm_token_hash is not null;
+
 do $$
 declare
   t text;
@@ -447,7 +484,8 @@ $$;
 
 -- ---------------------------------------------------------------------------
 -- 4. Primeiro acesso: troque o e-mail abaixo pelo seu e-mail do Google
---    (fica liberado no login e como admin; se já existir, só ajusta)
+--    (fica liberado no login e como Proprietário; se já existir, só ajusta).
+--    É o único jeito de definir o nível owner: a tela /admin nunca grava nem altera.
 -- ---------------------------------------------------------------------------
 
 do $$
@@ -461,12 +499,12 @@ begin
 
   update tbl_allowed_users set ds_invite_status = 'accepted' where lower(ds_email) = lower(v_email);
   if not found then
-    insert into tbl_allowed_users (ds_email, ds_invite_status) values (v_email, 'accepted');
+    insert into tbl_allowed_users (ds_email, ds_invite_status) values (lower(v_email), 'accepted');
   end if;
 
-  update tbl_users set ds_role = 'admin' where lower(ds_email) = lower(v_email);
+  update tbl_users set ds_role = 'owner' where lower(ds_email) = lower(v_email);
   if not found then
-    insert into tbl_users (ds_email, ds_role) values (v_email, 'admin');
+    insert into tbl_users (ds_email, ds_role) values (lower(v_email), 'owner');
   end if;
 end;
 $$;

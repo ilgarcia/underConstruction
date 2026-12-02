@@ -18,7 +18,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 ## 2. Component Design
 
-- **Componentization**: Use Shadcn UI for componentization.
+- **Componentization**: Use Shadcn UI for componentization (see 2.1).
 - **Component Structure**:
   - `src/components/ui/`: Base UI components (Shadcn and low-level primitives).
   - `src/components/custom/`: Reusable components (inputs, charts, UI compositions, etc.).
@@ -41,6 +41,26 @@ This version has breaking changes — APIs, conventions, and file structure may 
   - The parent folder provides context.
 - **Field Components Rule**:
   - Input-like components MUST be placed inside `custom/`, NOT inside `form/`.
+
+### 2.1 shadcn/ui (Design System)
+
+- **Base library (MANDATORY)**: The design system is built on [shadcn/ui](https://ui.shadcn.com)
+  over Radix primitives (`radix-ui` package), configured in `components.json`
+  (style `radix-lyra`, icons from `lucide-react`).
+- **Reuse before creating**: Before building any UI element (button, dialog, drawer, menu,
+  select, tooltip...), check `src/components/ui/`. If the primitive is missing, add it from
+  shadcn instead of writing one from scratch.
+- **Adding a component**: Run `npx shadcn@latest add <component>` (e.g. `sheet`). When the CLI
+  cannot be used, copy the component from the shadcn docs into `src/components/ui/<name>.tsx`
+  keeping its API (same exports and `data-slot` attributes) and importing from `radix-ui`.
+- **Adapting it**: After adding, replace every `rounded-*` class with `rounded-none` (section
+  26) and translate user-facing default texts (e.g. `sr-only` labels) to Portuguese.
+- **Do not put app logic in `ui/`**: `src/components/ui/` holds only generic primitives.
+  Compositions with app behavior (e.g. `Sidebar`, `MobileNav`, `UserProfile`) live in
+  `src/components/custom/` and import from `@/components/ui/*`.
+- **Current primitives**: avatar, button, calendar, card, chart, checkbox, dialog,
+  dropdown-menu, form, input, input-group, label, popover, progress, select, sheet, sonner, spinner,
+  table, tabs, textarea, tooltip.
 
 ## 3. State Management
 
@@ -282,6 +302,15 @@ src/
 - **Integration Tests**: Test component interactions
 
 ## 26. Styling & Theming
+
+- **No rounded corners (MANDATORY)**:
+  - The design standard is `border-radius: 0` everywhere: cards, buttons, inputs, selects,
+    dialogs, dropdowns, popovers, tooltips, badges and chart markers.
+  - `--radius` is `0rem` in `globals.css`, so every `rounded-sm` … `rounded-4xl` token resolves
+    to 0. Do not change it.
+  - Do not add arbitrary radius classes (`rounded-[2rem]`, `rounded-[2px]`, etc.). When a
+    component needs an explicit class, use `rounded-none`.
+  - When adding a new shadcn/ui component, replace its `rounded-*` classes with `rounded-none`.
 
 - **Global Variables (PREFERRED)**:
   - Prefer defining design tokens (colors, spacing, font sizes, etc.) in `globals.css`.

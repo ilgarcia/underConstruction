@@ -6,10 +6,8 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/helpers/currency";
 import {
-  formatMonthLong,
   formatMonthShort,
   isActiveInMonth,
-  parseMonthKey,
   toMonthKey,
   type MonthlyFrequency,
 } from "@/helpers/month";
@@ -26,19 +24,42 @@ import {
   useCardInvoiceSchedule,
 } from "@/hooks";
 import type { PanelKey } from "../types";
+import { NextInvoice } from "./next-invoice";
 import { SummaryCardsProps } from "./types";
+
+/**
+ * Order of each card on phones (single column), leaving odd slots free so the open card's
+ * detail box can sit right below it. From sm up the cards keep their natural order.
+ */
+const TILE_ORDER = {
+  balance: "order-1",
+  card: "order-3",
+  expenses: "order-5",
+  extras: "order-7",
+  receivables: "order-9",
+} as const;
+
+const DETAILS_ORDER: Record<PanelKey, string> = {
+  card: "order-4",
+  expenses: "order-6",
+  extras: "order-8",
+  receivables: "order-10",
+};
 
 function Tile({
   active,
+  order,
   children,
 }: {
   active?: boolean;
+  order: keyof typeof TILE_ORDER;
   children: React.ReactNode;
 }) {
   return (
     <div
       className={cn(
-        "flex flex-col gap-2.5 border bg-card p-4",
+        "flex flex-col gap-2.5 border bg-card p-4 sm:order-none",
+        TILE_ORDER[order],
         active ? "border-primary" : "border-border",
       )}
     >
@@ -72,10 +93,11 @@ function ToggleButton({
 }
 
 /**
- * SummaryCards - The month at a glance. Balance and invoice save on blur; the other cards
- * open their details inline, below the cards, instead of in a dialog.
+ * SummaryCards - The month at a glance. Balance saves on blur; the other
+ * cards open their details inline instead of in a dialog: right below the card on phones, below
+ * all cards from sm up.
  */
-export function SummaryCards({ openPanel, onToggle }: SummaryCardsProps) {
+export function SummaryCards({ openPanel, onToggle, details }: SummaryCardsProps) {
   const { wallet } = useWalletInit();
   const idUserWallet = wallet?.id_user_wallet;
   const { updateBalance } = useWalletUpdate();
@@ -84,7 +106,7 @@ export function SummaryCards({ openPanel, onToggle }: SummaryCardsProps) {
   const { payments: expensePayments } = useExpensePaymentList(idUserWallet);
   const { extraExpenses } = useExtraExpenseList(idUserWallet);
   const { creditCards } = useCreditCardInit(idUserWallet);
-  const { getSchedule, saveInvoice } = useCardInvoiceSchedule(idUserWallet);
+  const { getSchedule } = useCardInvoiceSchedule(idUserWallet);
 
   const today = new Date();
   const monthKey = toMonthKey(today);
@@ -98,14 +120,6 @@ export function SummaryCards({ openPanel, onToggle }: SummaryCardsProps) {
   // Fixed bills of this month: still to pay vs. marked as paid (or whose day already passed)
   const fixedBills = summarizeMonthExpenses(expenses, expensePayments, today);
 
-  // Next invoice of each card (the first one due today or later)
-  const nextInvoices = creditCards.map((card) => ({ card, invoice: getSchedule(card, 1)[0] }));
-  const singleCard = nextInvoices.length === 1 ? nextInvoices[0] : null;
-  const invoiceMonth = singleCard?.invoice
-    ? formatMonthLong(parseMonthKey(singleCard.invoice.monthKey))
-    : "";
-  const totalInvoices = nextInvoices.reduce((sum, { invoice }) => sum + (invoice?.total ?? 0), 0);
-
   const saveBalance = async (value: number | string) => {
     if (!idUserWallet) return;
     try {
@@ -116,26 +130,12 @@ export function SummaryCards({ openPanel, onToggle }: SummaryCardsProps) {
     }
   };
 
-  const saveSingleInvoice = async (value: number | string) => {
-    if (!singleCard?.invoice) return;
-    try {
-      await saveInvoice({
-        id_credit_card: singleCard.card.id_credit_card,
-        dt_month: singleCard.invoice.monthKey,
-        vl_amount: Number(value),
-      });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao salvar a fatura.");
-      throw err;
-    }
-  };
-
   return (
     <section
       aria-label="Resumo do mês"
-      className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3"
+      className="grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]"
     >
-      <Tile>
+      <Tile order="balance">
         <AutoSaveInput
           label="Saldo em conta"
           value={wallet?.vl_balance ? Number(wallet.vl_balance) : 0}
@@ -144,25 +144,8 @@ export function SummaryCards({ openPanel, onToggle }: SummaryCardsProps) {
         />
       </Tile>
 
-      <Tile active={openPanel === "card"}>
-        {singleCard?.invoice ? (
-          <AutoSaveInput
-            key={singleCard.invoice.monthKey}
-            label={`Fatura lançada · ${invoiceMonth}`}
-            value={singleCard.invoice.launched}
-            onSave={saveSingleInvoice}
-            hideStatus
-          />
-        ) : (
-          <div className="space-y-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Próximas faturas · {creditCards.length} cartões
-            </span>
-            <p className="flex h-9 items-center font-mono text-lg font-bold">
-              {formatCurrency(totalInvoices)}
-            </p>
-          </div>
-        )}
+      <Tile order="card" active={openPanel === "card"}>
+        <NextInvoice creditCards={creditCards} getSchedule={getSchedule} />
         <ToggleButton
           panel="card"
           label="Ver faturas e cartões"
@@ -171,7 +154,7 @@ export function SummaryCards({ openPanel, onToggle }: SummaryCardsProps) {
         />
       </Tile>
 
-      <Tile active={openPanel === "expenses"}>
+      <Tile order="expenses" active={openPanel === "expenses"}>
         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           Contas fixas · {monthShort}
         </span>
@@ -188,7 +171,7 @@ export function SummaryCards({ openPanel, onToggle }: SummaryCardsProps) {
         />
       </Tile>
 
-      <Tile active={openPanel === "extras"}>
+      <Tile order="extras" active={openPanel === "extras"}>
         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           Gastos extras · {monthShort}
         </span>
@@ -201,7 +184,7 @@ export function SummaryCards({ openPanel, onToggle }: SummaryCardsProps) {
         />
       </Tile>
 
-      <Tile active={openPanel === "receivables"}>
+      <Tile order="receivables" active={openPanel === "receivables"}>
         <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           Recebíveis · {monthShort}
         </span>
@@ -215,6 +198,10 @@ export function SummaryCards({ openPanel, onToggle }: SummaryCardsProps) {
           onToggle={onToggle}
         />
       </Tile>
+
+      {openPanel && details && (
+        <div className={cn("col-span-full sm:order-last", DETAILS_ORDER[openPanel])}>{details}</div>
+      )}
     </section>
   );
 }

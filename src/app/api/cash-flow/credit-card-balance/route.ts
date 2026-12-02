@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getRequiredSession } from "@/lib/api-auth";
+import {
+  denyUnlessOwnCardRecords,
+  denyUnlessOwnCards,
+  denyUnlessOwnWallet,
+} from "@/lib/wallet-access";
 
 /**
  * GET /api/cash-flow/credit-card-balance
@@ -8,12 +13,16 @@ import { getRequiredSession } from "@/lib/api-auth";
  * uses) or, with `id_user_wallet`, the charges of every card in a wallet.
  */
 export async function GET(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const { searchParams } = new URL(request.url);
   const id_credit_card = searchParams.get("wallet_id");
   const id_user_wallet = searchParams.get("id_user_wallet");
+  const denied =
+    (await denyUnlessOwnCards(session.user.id_user, [id_credit_card]))
+    ?? (await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]));
+  if (denied) return denied;
 
   if (!id_credit_card && !id_user_wallet) {
     return NextResponse.json(
@@ -53,11 +62,17 @@ export async function GET(request: Request) {
  * Creates one or more new credit card balance records.
  */
 export async function POST(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const body = await request.json();
   const isBatch = Array.isArray(body);
+  // Aqui id_user_wallet carrega o id do cartão (ver o insert abaixo)
+  const cardIds = (isBatch ? body : [body]).map(
+    (item: Record<string, unknown>) => item.id_user_wallet,
+  );
+  const denied = await denyUnlessOwnCards(session.user.id_user, cardIds);
+  if (denied) return denied;
 
   if (isBatch) {
     if (body.length === 0) {
@@ -129,10 +144,17 @@ export async function POST(request: Request) {
  * Hard deletes records by a list of ids.
  */
 export async function DELETE(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const { ids } = (await request.json()) as { ids: string[] };
+  const denied = await denyUnlessOwnCardRecords(
+    session.user.id_user,
+    "tbl_credit_card_balances",
+    "id_credit_card_balance",
+    ids,
+  );
+  if (denied) return denied;
 
   if (!ids || !Array.isArray(ids) || ids.length === 0) {
     return NextResponse.json(
@@ -161,7 +183,7 @@ export async function DELETE(request: Request) {
  * Updates an existing record.
  */
 export async function PATCH(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const body = (await request.json()) as {
@@ -172,6 +194,13 @@ export async function PATCH(request: Request) {
   };
 
   const { id_credit_card_balance, ds_description, vl_amount, vl_day } = body;
+  const denied = await denyUnlessOwnCardRecords(
+    session.user.id_user,
+    "tbl_credit_card_balances",
+    "id_credit_card_balance",
+    [id_credit_card_balance],
+  );
+  if (denied) return denied;
 
   if (!id_credit_card_balance) {
     return NextResponse.json(

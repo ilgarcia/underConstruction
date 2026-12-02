@@ -3,7 +3,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 
 export function AuthCard() {
   return (
-    <Card className="w-full max-w-md border-border/40 bg-card/60 backdrop-blur-2xl rounded-[2rem] shadow-[0_8px_30px_rgb(0,0,0,0.06)] transition-all animate-in fade-in zoom-in-95 duration-700">
+    <Card className="w-full max-w-md border-border/40 bg-card/60 backdrop-blur-2xl rounded-none shadow-[0_8px_30px_rgb(0,0,0,0.06)] transition-all animate-in fade-in zoom-in-95 duration-700">
       <CardHeader className="flex flex-col items-center text-center pb-0 pt-10">
         <Logo className="h-16 w-16 mb-6" />
         <CardTitle className="text-3xl font-extrabold text-primary mb-2 tracking-tight">Peach Organizer</CardTitle>
@@ -14,7 +14,7 @@ export function AuthCard() {
       
       <CardContent className="flex flex-col items-center gap-6 w-full animate-in fade-in slide-in-from-bottom-4 duration-700 pt-8 pb-10">
         <div className="flex flex-col items-center gap-6 w-full">
-          <div className="w-full [&>button]:w-full [&>button]:h-12 [&>button]:text-md [&>button]:rounded-xl [&>button]:bg-primary [&>button]:text-primary-foreground [&>button]:font-medium [&>button]:shadow-lg hover:[&>button]:opacity-90 [&>button]:transition-opacity">
+          <div className="w-full [&>button]:w-full [&>button]:h-12 [&>button]:text-md [&>button]:rounded-none [&>button]:bg-primary [&>button]:text-primary-foreground [&>button]:font-medium [&>button]:shadow-lg hover:[&>button]:opacity-90 [&>button]:transition-opacity">
              <LoginButton />
           </div>
         </div>

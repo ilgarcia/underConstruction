@@ -69,7 +69,6 @@ function constructMetadata({
       creator: "@seuuser",
     },
     icons,
-    manifest: "/site.webmanifest",
     category: "productivity",
     robots: {
       index: !noIndex,

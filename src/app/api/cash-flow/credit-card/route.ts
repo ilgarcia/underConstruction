@@ -1,17 +1,20 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getRequiredSession } from "@/lib/api-auth";
+import { denyUnlessOwnCards, denyUnlessOwnWallet } from "@/lib/wallet-access";
 
 /**
  * GET /api/cash-flow/credit-card
  * Fetches the credit card for the given id_user_wallet.
  */
 export async function GET(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const { searchParams } = new URL(request.url);
   const id_user_wallet = searchParams.get("id_user_wallet");
+  const denied = await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]);
+  if (denied) return denied;
 
   if (!id_user_wallet) {
     return NextResponse.json({ error: "id_user_wallet is required" }, { status: 400 });
@@ -61,7 +64,7 @@ export async function GET(request: Request) {
  * Updates a credit card record.
  */
 export async function PATCH(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const body = await request.json() as {
@@ -72,6 +75,8 @@ export async function PATCH(request: Request) {
   };
 
   const { id_credit_card, ds_description, vl_day, dt_day_closing } = body;
+  const denied = await denyUnlessOwnCards(session.user.id_user, [id_credit_card]);
+  if (denied) return denied;
 
   if (!id_credit_card) {
     return NextResponse.json({ error: "id_credit_card is required" }, { status: 400 });
@@ -104,13 +109,15 @@ export async function PATCH(request: Request) {
  * Creates a new credit card for the given wallet.
  */
 export async function POST(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const { id_user_wallet, ds_description } = await request.json() as {
     id_user_wallet: string;
     ds_description: string;
   };
+  const denied = await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]);
+  if (denied) return denied;
 
   if (!id_user_wallet || !ds_description) {
     return NextResponse.json(
@@ -146,10 +153,12 @@ export async function POST(request: Request) {
  * The last card of a wallet cannot be deleted.
  */
 export async function DELETE(request: Request) {
-  const { response } = await getRequiredSession();
+  const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const { id_credit_card } = await request.json() as { id_credit_card: string };
+  const denied = await denyUnlessOwnCards(session.user.id_user, [id_credit_card]);
+  if (denied) return denied;
 
   if (!id_credit_card) {
     return NextResponse.json({ error: "id_credit_card is required" }, { status: 400 });

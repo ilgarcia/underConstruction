@@ -9,7 +9,7 @@ Cole o `01_verificar_schema.sql` inteiro e rode. A **primeira linha (RESUMO)** j
 - **"Banco atualizado, não precisa rodar nada"** → pronto, nada a fazer.
 - **"PRECISA ATUALIZAR"** → vá para o passo 2.
 
-As demais linhas mostram item por item (extensão, função, tabelas, colunas com tipo/nulo/default, chaves, unique, FKs com cascade, checks, índices, triggers, RLS e se existe um admin liberado no login):
+As demais linhas mostram item por item (extensão, função, tabelas, colunas com tipo/nulo/default, chaves, unique, FKs com cascade, checks, índices, triggers, RLS, se existe um admin ou proprietário liberado no login, se os e-mails estão em minúsculas e quem é o proprietário):
 
 | Status | Significado |
 |---|---|
@@ -21,7 +21,7 @@ As demais linhas mostram item por item (extensão, função, tabelas, colunas co
 
 ## 2. Corrigir (só se o passo 1 pedir)
 
-1. Abra o `02_corrigir_schema.sql` e troque `seu-email@gmail.com` (no fim do arquivo) pelo seu e-mail do Google.
+1. Abra o `02_corrigir_schema.sql` e troque `seu-email@gmail.com` (no fim do arquivo) pelo seu e-mail do Google. Esse e-mail fica liberado e com o nível **Proprietário**, que só pode ser definido pelo banco (a tela de administração nunca altera).
 2. Cole tudo no SQL Editor e rode. Se o Supabase avisar de "operação destrutiva", pode confirmar: o único `drop` é o de FKs antigas sem cascade, trocadas pela versão nova. Nenhuma tabela, coluna ou linha é apagada.
 3. Rode o `01_verificar_schema.sql` de novo. O RESUMO deve dizer "Banco atualizado".
 

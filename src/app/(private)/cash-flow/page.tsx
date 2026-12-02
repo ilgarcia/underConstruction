@@ -8,7 +8,7 @@ export default async function CashFlowPage() {
   return (
     <Page
       title="Fluxo de Caixa"
-      subtitle={`Projeção dos próximos 30 dias · a partir de hoje, ${today}`}
+      subtitle={`Projeção das próximas 9 semanas · a partir de hoje, ${today}`}
     >
       <CashFlowForm />
     </Page>
