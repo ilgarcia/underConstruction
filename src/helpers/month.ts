@@ -1,13 +1,20 @@
 /**
- * Month helpers for items that repeat every month or for a number of months.
+ * Month helpers for items that repeat every month, for a number of months, or once a year.
  * Months are stored as "YYYY-MM-01" strings (Postgres `date` on the first day).
  */
+
+/** "monthly": every month or for `nr_months` months. "yearly": once a year, in the start month. */
+type FrequencyKind = "monthly" | "yearly";
+
+const FREQUENCY_KINDS: readonly FrequencyKind[] = ["monthly", "yearly"];
 
 interface MonthlyFrequency {
   /** First month the item applies to ("YYYY-MM-01"). */
   dt_start_month: string;
-  /** How many months it lasts. `null` means every month. */
+  /** How many months it lasts. `null` means every month. Always `null` for yearly items. */
   nr_months: number | null;
+  /** Missing means "monthly" (rows created before the column existed). */
+  ds_frequency?: FrequencyKind;
 }
 
 /** First day of the month of `date`, as "YYYY-MM-01". */
@@ -48,16 +55,20 @@ function formatMonthLong(date: Date): string {
   return date.toLocaleDateString("pt-BR", { month: "long" });
 }
 
-/** Whether a monthly item applies to the month `monthKey`. */
+/** Whether an item applies to the month `monthKey`. */
 function isActiveInMonth(item: MonthlyFrequency, monthKey: string): boolean {
   const offset = monthDiff(item.dt_start_month, monthKey);
   if (offset < 0) return false;
+  if (item.ds_frequency === "yearly") return offset % 12 === 0;
   return item.nr_months === null || offset < item.nr_months;
 }
 
-/** "Todo mês" or "3 meses · dez/26 a fev/27" */
+/** "Todo mês", "3 meses · dez/26 a fev/27" or "Todo ano em janeiro · desde jan/27" */
 function describeFrequency(item: MonthlyFrequency): string {
   const start = parseMonthKey(item.dt_start_month);
+  if (item.ds_frequency === "yearly") {
+    return `Todo ano em ${formatMonthLong(start)} · desde ${formatMonthShort(start)}`;
+  }
   if (item.nr_months === null) {
     return `Todo mês · desde ${formatMonthShort(start)}`;
   }
@@ -71,20 +82,27 @@ function describeFrequency(item: MonthlyFrequency): string {
 
 const MONTH_KEY = /^\d{4}-\d{2}-01$/;
 
+function isFrequencyKind(value: unknown): value is FrequencyKind {
+  return FREQUENCY_KINDS.some((kind) => kind === value);
+}
+
 /**
  * Reads the frequency columns from a request body. A missing or invalid nr_months means every
  * month; a missing dt_start_month is left out so the database default (this month) applies.
+ * A yearly item never has a month count. A missing ds_frequency is left out so it is not reset.
  */
 function toFrequency(item: Record<string, unknown>): Partial<MonthlyFrequency> {
   const start = typeof item.dt_start_month === "string" ? item.dt_start_month : "";
   const months = Number(item.nr_months);
+  const kind = isFrequencyKind(item.ds_frequency) ? item.ds_frequency : undefined;
   return {
     ...(MONTH_KEY.test(start) && { dt_start_month: start }),
-    nr_months: Number.isInteger(months) && months > 0 ? months : null,
+    ...(kind && { ds_frequency: kind }),
+    nr_months: kind !== "yearly" && Number.isInteger(months) && months > 0 ? months : null,
   };
 }
 
-export type { MonthlyFrequency };
+export type { MonthlyFrequency, FrequencyKind };
 export {
   toMonthKey,
   parseMonthKey,

@@ -8,7 +8,7 @@ export const transactionSchema = z.object({
   description: z.string().min(1, "Descrição é obrigatória."),
   value: createCurrencySchema({ min: 0, minMessage: "O valor deve ser maior que 0." }),
   // Only used when the manager has a frequency (receivables, extra expenses)
-  frequency: z.enum(["always", "months"]),
+  frequency: z.enum(["always", "months", "yearly"]),
   nr_months: z.number().int().min(1, "Mínimo de 1 mês."),
   dt_start_month: z.string().regex(/^\d{4}-\d{2}-01$/, "Escolha o mês."),
 });

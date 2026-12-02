@@ -178,6 +178,7 @@ export async function PATCH(request: Request) {
     vl_day?: number;
     dt_start_month?: string;
     nr_months?: number | null;
+    ds_frequency?: string;
   };
 
   const { id_receivable, ds_description, vl_amount, vl_day } = body;
@@ -189,7 +190,7 @@ export async function PATCH(request: Request) {
   );
   if (denied) return denied;
   // Only touch the frequency when the request sends it
-  const frequency = "nr_months" in body ? toFrequency(body) : {};
+  const frequency = "nr_months" in body || "ds_frequency" in body ? toFrequency(body) : {};
 
   if (!id_receivable) {
     return NextResponse.json(

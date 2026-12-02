@@ -2,6 +2,7 @@ import {
   dayInMonth,
   getChargeDateInInvoice,
   getInvoiceClosingDate,
+  getMissingInvoices,
   getPendingRecurring,
   getUpcomingInvoices,
   isInvoiceClosed,
@@ -119,5 +120,38 @@ describe("getPendingRecurring", () => {
 
   it("keeps every charge when the card has no closing day", () => {
     expect(getPendingRecurring(charges, "2026-12-01", 0, 1, new Date(2026, 10, 29))).toBe(120);
+  });
+});
+
+describe("getMissingInvoices", () => {
+  const card = { id_credit_card: "c1", ds_description: "Nubank", vl_day: 10 };
+  const start = new Date(2026, 11, 2);
+  const end = new Date(2027, 1, 28);
+
+  it("lists each due month in the window without a launched invoice", () => {
+    const launched = [{ id_credit_card: "c1", dt_month: "2026-12-01" }];
+    const missing = getMissingInvoices([card], launched, start, end);
+    expect(missing.map((m) => m.monthKey)).toEqual(["2027-01-01", "2027-02-01"]);
+    expect(missing[0].cardName).toBe("Nubank");
+  });
+
+  it("counts a launched 0 as launched", () => {
+    const launched = ["2026-12-01", "2027-01-01", "2027-02-01"].map((dt_month) => ({
+      id_credit_card: "c1",
+      dt_month,
+    }));
+    expect(getMissingInvoices([card], launched, start, end)).toEqual([]);
+  });
+
+  it("ignores invoices already due before the start or after the end", () => {
+    const missing = getMissingInvoices([card], [], new Date(2026, 11, 15), new Date(2027, 0, 5));
+    expect(missing).toEqual([]);
+  });
+
+  it("checks each card on its own", () => {
+    const other = { id_credit_card: "c2", ds_description: "Inter", vl_day: 20 };
+    const launched = [{ id_credit_card: "c1", dt_month: "2026-12-01" }];
+    const missing = getMissingInvoices([card, other], launched, start, new Date(2026, 11, 31));
+    expect(missing.map((m) => m.cardName)).toEqual(["Inter"]);
   });
 });

@@ -1,9 +1,11 @@
 "use client";
 
+import { TriangleAlertIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/helpers/currency";
 import { formatDateShort } from "@/helpers/date";
-import { formatMonthLong } from "@/helpers/month";
+import { formatMonthLong, toMonthKey } from "@/helpers/month";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import type { CashFlowKind } from "../cash-flow-chart/types";
@@ -44,7 +46,7 @@ function Row({ label, count, value, className }: RowProps) {
  * One month as a block of three parts: the movements by kind, the closing balance, and the
  * details (biggest bills, lowest point, how much of the income is committed).
  */
-function MonthColumn({ summary, isCurrent }: MonthColumnProps) {
+function MonthColumn({ summary, isCurrent, missingCards }: MonthColumnProps) {
   const ratio = summary.committedRatio;
 
   return (
@@ -55,6 +57,21 @@ function MonthColumn({ summary, isCurrent }: MonthColumnProps) {
           {isCurrent ? `hoje → ${formatDateShort(summary.to)}` : "mês inteiro"}
         </span>
       </header>
+
+      {missingCards.length > 0 && (
+        <Alert variant="warning" className="border-x-0 border-t-0">
+          <TriangleAlertIcon />
+          <AlertTitle>
+            {missingCards.length === 1 ? "Fatura não lançada" : "Faturas não lançadas"}
+          </AlertTitle>
+          <AlertDescription>
+            <p>
+              {missingCards.join(", ")}: só as recorrências entram na conta até você lançar o
+              valor.
+            </p>
+          </AlertDescription>
+        </Alert>
+      )}
 
       <div className="flex flex-col divide-y divide-border">
         <Row label="Começa com" value={formatCurrency(summary.opening)} />
@@ -148,7 +165,7 @@ function MonthColumn({ summary, isCurrent }: MonthColumnProps) {
  * Summary of the rest of this month and the whole next one, grouped by kind instead of
  * listing every bill, so it keeps the same size however many bills there are.
  */
-export function MonthSummary({ months, isLoading }: MonthSummaryProps) {
+export function MonthSummary({ months, missingInvoices, isLoading }: MonthSummaryProps) {
   if (isLoading || months.length === 0) {
     return (
       <div className="flex h-40 items-center justify-center">
@@ -160,7 +177,14 @@ export function MonthSummary({ months, isLoading }: MonthSummaryProps) {
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
       {months.map((summary, i) => (
-        <MonthColumn key={summary.month.toISOString()} summary={summary} isCurrent={i === 0} />
+        <MonthColumn
+          key={summary.month.toISOString()}
+          summary={summary}
+          isCurrent={i === 0}
+          missingCards={missingInvoices
+            .filter((m) => m.monthKey === toMonthKey(summary.month))
+            .map((m) => m.cardName)}
+        />
       ))}
     </div>
   );

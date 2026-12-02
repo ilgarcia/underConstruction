@@ -46,6 +46,16 @@ describe("isActiveInMonth", () => {
     expect(isActiveInMonth(item, "2027-01-01")).toBe(true);
     expect(isActiveInMonth(item, "2027-02-01")).toBe(false);
   });
+
+  it("applies a yearly item only in its month, every year from the start", () => {
+    const item = { dt_start_month: "2027-01-01", nr_months: null, ds_frequency: "yearly" as const };
+    expect(isActiveInMonth(item, "2026-01-01")).toBe(false);
+    expect(isActiveInMonth(item, "2027-01-01")).toBe(true);
+    expect(isActiveInMonth(item, "2027-02-01")).toBe(false);
+    expect(isActiveInMonth(item, "2027-12-01")).toBe(false);
+    expect(isActiveInMonth(item, "2028-01-01")).toBe(true);
+    expect(isActiveInMonth(item, "2035-01-01")).toBe(true);
+  });
 });
 
 describe("describeFrequency", () => {
@@ -60,6 +70,11 @@ describe("describeFrequency", () => {
     expect(describeFrequency({ dt_start_month: "2026-12-01", nr_months: 3 })).toMatch(
       /^3 meses · dez.* a fev/,
     );
+  });
+
+  it("describes a yearly item by its month", () => {
+    const item = { dt_start_month: "2027-01-01", nr_months: null, ds_frequency: "yearly" as const };
+    expect(describeFrequency(item)).toMatch(/^Todo ano em janeiro · desde jan/);
   });
 });
 
@@ -76,5 +91,13 @@ describe("toFrequency", () => {
       nr_months: null,
     });
     expect(toFrequency({ nr_months: 1.5 })).toEqual({ nr_months: null });
+  });
+
+  it("keeps a valid frequency kind and drops the month count of a yearly item", () => {
+    expect(toFrequency({ ds_frequency: "yearly", nr_months: 3 })).toEqual({
+      ds_frequency: "yearly",
+      nr_months: null,
+    });
+    expect(toFrequency({ ds_frequency: "weekly", nr_months: 3 })).toEqual({ nr_months: 3 });
   });
 });

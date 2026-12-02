@@ -83,6 +83,7 @@ describe("TransactionManager", () => {
         vl_amount: 5000,
         dt_start_month: toMonthKey(new Date()),
         nr_months: null,
+        ds_frequency: "monthly",
       }),
     );
   });

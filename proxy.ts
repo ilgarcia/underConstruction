@@ -6,5 +6,5 @@ export function proxy(request: NextRequestWithAuth, event: NextFetchEvent) {
 }
 
 export const config = {
-  matcher: ["/cash-flow/:path*", "/admin/:path*"],
+  matcher: ["/cash-flow/:path*", "/admin/:path*", "/modules/:path*"],
 };
