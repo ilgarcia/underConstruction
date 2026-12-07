@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Blocks, Moon, Sun, User as UserIcon, LogOut, Users } from "lucide-react";
+import { Blocks, Moon, ShieldCheck, Sun, User as UserIcon, LogOut, Users } from "lucide-react";
 import { useTheme } from "next-themes";
 import { signOut } from "next-auth/react";
 import {
@@ -50,6 +50,13 @@ export function UserProfile({ user }: UserProfileProps) {
           <DropdownMenuSeparator className="my-2" />
 
           <DropdownMenuItem asChild className="cursor-pointer py-3 rounded-none my-1">
+            <Link href="/groups">
+              <Users className="mr-2 h-4 w-4" />
+              <span className="text-sm">Grupos</span>
+            </Link>
+          </DropdownMenuItem>
+
+          <DropdownMenuItem asChild className="cursor-pointer py-3 rounded-none my-1">
             <Link href="/modules">
               <Blocks className="mr-2 h-4 w-4" />
               <span className="text-sm">Módulos</span>
@@ -59,7 +66,7 @@ export function UserProfile({ user }: UserProfileProps) {
           {showAdmin && (
             <DropdownMenuItem asChild className="cursor-pointer py-3 rounded-none my-1">
               <Link href="/admin">
-                <Users className="mr-2 h-4 w-4" />
+                <ShieldCheck className="mr-2 h-4 w-4" />
                 <span className="text-sm">Admin</span>
               </Link>
             </DropdownMenuItem>

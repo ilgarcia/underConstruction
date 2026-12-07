@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useWalletInit } from "@/hooks";
+import { useCashFlowView } from "@/hooks";
 import { Category } from "../quick-transaction/card-invoices";
 import { Expenses } from "../quick-transaction/expenses";
 import { ExtraExpenses } from "../quick-transaction/extra-expenses";
@@ -21,8 +21,10 @@ const TITLES: Record<PanelKey, string> = {
  * and closes with the X button on the title row, so the content uses the full width.
  */
 export function DetailPanel({ panel, onClose }: DetailPanelProps) {
-  const { wallet } = useWalletInit();
-  const idUserWallet = wallet?.id_user_wallet;
+  const view = useCashFlowView();
+  // One wallet at a time (own or one person of a group); only "Pode editar" changes others'
+  const idUserWallet = view.walletIds.length === 1 ? view.walletIds[0] : undefined;
+  const readOnly = view.editWalletId === null;
 
   return (
     <section
@@ -42,12 +44,13 @@ export function DetailPanel({ panel, onClose }: DetailPanelProps) {
         </button>
       </header>
 
-      {panel === "card" && <Category idUserWallet={idUserWallet} />}
+      {panel === "card" && <Category idUserWallet={idUserWallet} readOnly={readOnly} />}
       {panel === "expenses" && (
         <Expenses
           targetLabel="Contas"
           listTitle="Contas cadastradas"
           idUserWallet={idUserWallet}
+          readOnly={readOnly}
         />
       )}
       {panel === "extras" && (
@@ -55,6 +58,7 @@ export function DetailPanel({ panel, onClose }: DetailPanelProps) {
           targetLabel="Gasto extra"
           listTitle="Gastos extras cadastrados"
           idUserWallet={idUserWallet}
+          readOnly={readOnly}
         />
       )}
       {panel === "receivables" && (
@@ -62,6 +66,7 @@ export function DetailPanel({ panel, onClose }: DetailPanelProps) {
           targetLabel="Recebíveis"
           listTitle="Recebíveis cadastrados"
           idUserWallet={idUserWallet}
+          readOnly={readOnly}
         />
       )}
     </section>

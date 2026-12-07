@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getRequiredSession } from "@/lib/api-auth";
-import { denyUnlessOwnCards, denyUnlessOwnWallet } from "@/lib/wallet-access";
+import { denyUnlessCardAccess, denyUnlessWalletAccess } from "@/lib/wallet-access";
 
 const MONTH_KEY = /^\d{4}-\d{2}-01$/;
 
@@ -15,7 +15,11 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const id_user_wallet = searchParams.get("id_user_wallet");
-  const denied = await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]);
+  const denied = await denyUnlessWalletAccess(
+    session.user.id_user,
+    [id_user_wallet],
+    { mode: "read" },
+  );
   if (denied) return denied;
 
   if (!id_user_wallet) {
@@ -57,7 +61,7 @@ export async function PUT(request: Request) {
     vl_amount: number;
   };
 
-  const denied = await denyUnlessOwnCards(session.user.id_user, [id_credit_card]);
+  const denied = await denyUnlessCardAccess(session.user.id_user, [id_credit_card]);
   if (denied) return denied;
   if (!id_credit_card || !MONTH_KEY.test(dt_month ?? "") || typeof vl_amount !== "number") {
     return NextResponse.json(

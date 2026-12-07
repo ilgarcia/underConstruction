@@ -2,7 +2,7 @@
  * Optional modules the user turns on in the Módulos page. The list lives in code, so a new
  * module only needs an entry here (the table stores one row per wallet and module key).
  */
-type ModuleKey = "meal_voucher" | "groups";
+type ModuleKey = "meal_voucher";
 
 interface ModuleDefinition {
   key: ModuleKey;
@@ -19,12 +19,6 @@ const MODULES: ModuleDefinition[] = [
     description:
       "Saldo, crédito e quanto dá para gastar por dia. Aparece no Fluxo de Caixa, fora da projeção.",
     status: "available",
-  },
-  {
-    key: "groups",
-    title: "Grupos",
-    description: "Dividir contas com outras pessoas.",
-    status: "soon",
   },
 ];
 

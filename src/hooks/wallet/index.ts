@@ -33,10 +33,12 @@ function useWalletUpdate(): UseWalletUpdateResult {
     method: "PATCH",
     errorMessage: "Failed to update wallet",
     // The new balance is known, so write it into the cache instead of refetching
-    onSuccess: (_result, { vl_balance }, queryClient) => {
-      queryClient.setQueryData<WalletRecord>(cashFlowKeys.wallet, (wallet) =>
-        wallet ? { ...wallet, vl_balance } : wallet,
-      );
+    onSuccess: (_result, { id_user_wallet, vl_balance }, queryClient) => {
+      const update = (wallet: WalletRecord | undefined) =>
+        wallet?.id_user_wallet === id_user_wallet ? { ...wallet, vl_balance } : wallet;
+      queryClient.setQueryData<WalletRecord>(cashFlowKeys.wallet, update);
+      // Someone else's wallet, changed through a group with "Pode editar"
+      queryClient.setQueryData<WalletRecord>(cashFlowKeys.walletById(id_user_wallet), update);
     },
   });
 

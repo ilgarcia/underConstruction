@@ -207,6 +207,16 @@ src/
   one `export { }` block at the bottom of the file.
 - **Client**: Use `supabaseAdmin` for server-side operations (bypasses RLS).
 
+### Database Migrations (STRICT)
+
+- Every new migration in `supabase/migrations/` MUST update, in the same change, the two
+  scripts in `supabase/verificacao/`:
+  - `01_verificar_schema.sql`: add the new tables, columns, keys, uniques, FKs, checks,
+    indexes, triggers and RLS to the expected lists.
+  - `02_corrigir_schema.sql`: add the same objects so the script can create or fix them
+    (idempotent, never DROP TABLE, DROP COLUMN or DELETE).
+- After running the migration, `01_verificar_schema.sql` must answer "Banco atualizado".
+
 ## 16. Best Practices
 
 - **DRY Principle**: Don't repeat yourself.

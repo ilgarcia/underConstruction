@@ -17,9 +17,15 @@ const formatDay = (date: Date) =>
  * MealVoucher - The meal voucher module: balance, monthly credit and how much is left per
  * business day. Same tiles as the month summary, saved field by field.
  */
-export function MealVoucher({ walletId, mealVoucher, summary, isLoading }: MealVoucherProps) {
+export function MealVoucher({
+  walletId,
+  mealVoucher,
+  summary,
+  isLoading,
+  readOnly = false,
+}: MealVoucherProps) {
   const { saveMealVoucher } = useMealVoucherUpdate();
-  const disabled = !walletId || isLoading;
+  const disabled = !walletId || isLoading || readOnly;
   const day = mealVoucher?.vl_day ?? 1;
 
   const save = async (changes: MealVoucherChanges) => {

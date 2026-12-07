@@ -32,7 +32,7 @@ const isCardView = (id: string): id is CardView => id === "invoices" || id === "
  * invoices (editable per month) or the recurring charges of the card, one view at a time, and
  * card deletion.
  */
-export function Category({ idUserWallet }: CategoryFormProps) {
+export function Category({ idUserWallet, readOnly = false }: CategoryFormProps) {
   const { creditCards, isLoading, error } = useCreditCardInit(idUserWallet);
   const { updateCreditCard } = useCreditCardUpdate();
   const { createCreditCard, isCreating } = useCreditCardCreate();
@@ -51,7 +51,7 @@ export function Category({ idUserWallet }: CategoryFormProps) {
   const balanceManager = useCreditCardBalanceManager(selectedCardId || undefined);
 
   const card = creditCards.find((c) => c.id_credit_card === selectedCardId);
-  const canDelete = creditCards.length >= 2;
+  const canDelete = !readOnly && creditCards.length >= 2;
 
   // Summaries shown on the view switcher, so the hidden view's number stays in sight
   const nextInvoice = card ? getSchedule(card, 1)[0] : undefined;
@@ -131,13 +131,15 @@ export function Category({ idUserWallet }: CategoryFormProps) {
           onSelect={setSelectedCardId}
           className="flex-wrap"
         />
-        <ActionButton
-          label="Novo cartão"
-          icon={<Plus className="size-4" />}
-          loading={isCreating}
-          onClick={handleCreate}
-          className="w-auto px-3 bg-transparent border border-dashed border-input shadow-none"
-        />
+        {!readOnly && (
+          <ActionButton
+            label="Novo cartão"
+            icon={<Plus className="size-4" />}
+            loading={isCreating}
+            onClick={handleCreate}
+            className="w-auto px-3 bg-transparent border border-dashed border-input shadow-none"
+          />
+        )}
       </div>
 
       {card && (
@@ -150,6 +152,7 @@ export function Category({ idUserWallet }: CategoryFormProps) {
               value={card.ds_description}
               onSave={(v) => saveCard({ ds_description: String(v) })}
               containerClassName="flex-[2_1_200px] min-w-0"
+              disabled={readOnly}
               hideStatus
             />
             <DaySelect
@@ -157,6 +160,7 @@ export function Category({ idUserWallet }: CategoryFormProps) {
               label="Fechamento"
               value={card.dt_day_closing}
               onChange={(day) => saveCard({ dt_day_closing: day }).catch(() => undefined)}
+              disabled={readOnly}
               containerClassName="flex-[1_1_140px]"
             />
             <DaySelect
@@ -164,6 +168,7 @@ export function Category({ idUserWallet }: CategoryFormProps) {
               label="Pagamento"
               value={card.vl_day}
               onChange={(day) => saveCard({ vl_day: day }).catch(() => undefined)}
+              disabled={readOnly}
               containerClassName="flex-[1_1_140px]"
             />
           </div>
@@ -176,7 +181,7 @@ export function Category({ idUserWallet }: CategoryFormProps) {
           />
 
           {view === "invoices" ? (
-            <InvoiceSchedule card={card} idUserWallet={idUserWallet} />
+            <InvoiceSchedule card={card} idUserWallet={idUserWallet} readOnly={readOnly} />
           ) : (
             <div className="flex flex-col gap-2">
               <h4 className="text-sm font-bold">Gastos recorrentes do cartão</h4>
@@ -188,6 +193,7 @@ export function Category({ idUserWallet }: CategoryFormProps) {
                 listTitle="Recorrentes cadastrados"
                 idKey="id_credit_card_balance"
                 manager={balanceManager}
+                readOnly={readOnly}
               />
             </div>
           )}

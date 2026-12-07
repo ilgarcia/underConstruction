@@ -14,7 +14,7 @@ const MONTHS_SHOWN = 6;
  * InvoiceSchedule - The card's next invoices. "Lançado" is editable per month and saves on blur;
  * each recurring charge adds up until its day passes, when it is already in the launched amount.
  */
-export function InvoiceSchedule({ card, idUserWallet }: InvoiceScheduleProps) {
+export function InvoiceSchedule({ card, idUserWallet, readOnly = false }: InvoiceScheduleProps) {
   const { getSchedule, saveInvoice } = useCardInvoiceSchedule(idUserWallet);
   const rows = getSchedule(card, MONTHS_SHOWN);
 
@@ -34,9 +34,11 @@ export function InvoiceSchedule({ card, idUserWallet }: InvoiceScheduleProps) {
   return (
     <div className="flex flex-col gap-2">
       <h4 className="text-sm font-bold">Faturas dos próximos meses</h4>
-      <p className="text-xs text-muted-foreground">
-        Edite o valor lançado · salva ao sair do campo
-      </p>
+      {!readOnly && (
+        <p className="text-xs text-muted-foreground">
+          Edite o valor lançado · salva ao sair do campo
+        </p>
+      )}
       <div className="overflow-x-auto border border-border">
         <table className="w-full min-w-[520px] text-sm">
           <thead className="bg-muted text-xs text-muted-foreground">
@@ -56,14 +58,18 @@ export function InvoiceSchedule({ card, idUserWallet }: InvoiceScheduleProps) {
                 </td>
                 <td className="px-3 py-2 text-muted-foreground">{formatDateShort(row.dueDate)}</td>
                 <td className="px-3 py-2">
-                  <AutoSaveInput
-                    key={`${card.id_credit_card}-${row.monthKey}`}
-                    label=""
-                    value={row.launched}
-                    onSave={(v) => save(row.monthKey, v)}
-                    containerClassName="w-[150px] space-y-0"
-                    hideStatus
-                  />
+                  {readOnly ? (
+                    <span className="font-mono">{formatCurrency(row.launched)}</span>
+                  ) : (
+                    <AutoSaveInput
+                      key={`${card.id_credit_card}-${row.monthKey}`}
+                      label=""
+                      value={row.launched}
+                      onSave={(v) => save(row.monthKey, v)}
+                      containerClassName="w-[150px] space-y-0"
+                      hideStatus
+                    />
+                  )}
                 </td>
                 <td className="px-3 py-2 text-right font-mono text-muted-foreground">
                   {formatCurrency(row.recurring)}

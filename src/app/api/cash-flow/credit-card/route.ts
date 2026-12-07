@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getRequiredSession } from "@/lib/api-auth";
-import { denyUnlessOwnCards, denyUnlessOwnWallet } from "@/lib/wallet-access";
+import { denyUnlessCardAccess, denyUnlessWalletAccess } from "@/lib/wallet-access";
 
 /**
  * GET /api/cash-flow/credit-card
@@ -13,7 +13,11 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const id_user_wallet = searchParams.get("id_user_wallet");
-  const denied = await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]);
+  const denied = await denyUnlessWalletAccess(
+    session.user.id_user,
+    [id_user_wallet],
+    { mode: "read" },
+  );
   if (denied) return denied;
 
   if (!id_user_wallet) {
@@ -75,7 +79,7 @@ export async function PATCH(request: Request) {
   };
 
   const { id_credit_card, ds_description, vl_day, dt_day_closing } = body;
-  const denied = await denyUnlessOwnCards(session.user.id_user, [id_credit_card]);
+  const denied = await denyUnlessCardAccess(session.user.id_user, [id_credit_card]);
   if (denied) return denied;
 
   if (!id_credit_card) {
@@ -116,7 +120,7 @@ export async function POST(request: Request) {
     id_user_wallet: string;
     ds_description: string;
   };
-  const denied = await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]);
+  const denied = await denyUnlessWalletAccess(session.user.id_user, [id_user_wallet]);
   if (denied) return denied;
 
   if (!id_user_wallet || !ds_description) {
@@ -157,7 +161,7 @@ export async function DELETE(request: Request) {
   if (response) return response;
 
   const { id_credit_card } = await request.json() as { id_credit_card: string };
-  const denied = await denyUnlessOwnCards(session.user.id_user, [id_credit_card]);
+  const denied = await denyUnlessCardAccess(session.user.id_user, [id_credit_card]);
   if (denied) return denied;
 
   if (!id_credit_card) {

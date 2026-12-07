@@ -13,6 +13,7 @@ export function Page({
   children,
   onOptionChange,
   showOptions = true,
+  actions,
   breadcrumbs,
 }: PageProps) {
   return (
@@ -36,10 +37,14 @@ export function Page({
             )}
           </section>
 
-          {showOptions && (
-            <div className="self-end sm:self-auto">
-              <Dropdown options={DEFAULT_OPTIONS} onOptionChange={onOptionChange} />
-            </div>
+          {actions ? (
+            <div className="self-end sm:self-auto">{actions}</div>
+          ) : (
+            showOptions && (
+              <div className="self-end sm:self-auto">
+                <Dropdown options={DEFAULT_OPTIONS} onOptionChange={onOptionChange} />
+              </div>
+            )
           )}
         </div>
 

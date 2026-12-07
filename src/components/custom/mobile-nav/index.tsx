@@ -3,7 +3,17 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Blocks, LayoutDashboard, LogOut, Menu, Moon, Sun, User as UserIcon, Users } from "lucide-react";
+import {
+  Blocks,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Moon,
+  ShieldCheck,
+  Sun,
+  User as UserIcon,
+  Users,
+} from "lucide-react";
 import { useTheme } from "next-themes";
 import { signOut } from "next-auth/react";
 import {
@@ -39,8 +49,9 @@ export function MobileNav({ user }: MobileNavProps) {
 
   const navItems = [
     { href: "/cash-flow", label: "Fluxo de Caixa", icon: LayoutDashboard, show: true },
+    { href: "/groups", label: "Grupos", icon: Users, show: true },
     { href: "/modules", label: "Módulos", icon: Blocks, show: true },
-    { href: "/admin", label: "Admin", icon: Users, show: showAdmin },
+    { href: "/admin", label: "Admin", icon: ShieldCheck, show: showAdmin },
   ];
 
   return (

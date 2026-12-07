@@ -15,7 +15,14 @@ import { formatDateShort, parseDateKey } from "@/helpers/date";
 import { findExpensePayment, getPaymentMonth } from "@/helpers/expense-payment";
 import { formatMonthLong, formatMonthShort, parseMonthKey } from "@/helpers/month";
 
-export function Expenses({ targetLabel, listTitle, idUserWallet, onSubmit, onEditChange }: ExpensesFormProps) {
+export function Expenses({
+  targetLabel,
+  listTitle,
+  idUserWallet,
+  readOnly = false,
+  onSubmit,
+  onEditChange,
+}: ExpensesFormProps) {
   const manager = useExpensesManager(idUserWallet);
   const { payments } = useExpensePaymentList(idUserWallet);
   const { markPaid, unmarkPaid } = useExpensePaymentToggle();
@@ -68,21 +75,23 @@ export function Expenses({ targetLabel, listTitle, idUserWallet, onSubmit, onEdi
             Pago em {formatDateShort(parseDateKey(payment.dt_paid))}
           </span>
         )}
-        <ActionButton
-          icon={<Check className="h-3 w-3" />}
-          variant="outline"
-          aria-pressed={Boolean(payment)}
-          aria-label={label}
-          title={label}
-          loading={togglingId === item.id_expense}
-          onClick={() => togglePaid(item)}
-          className={cn(
-            "h-6 w-6",
-            payment
-              ? "border-success bg-success text-background hover:bg-success"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-        />
+        {!readOnly && (
+          <ActionButton
+            icon={<Check className="h-3 w-3" />}
+            variant="outline"
+            aria-pressed={Boolean(payment)}
+            aria-label={label}
+            title={label}
+            loading={togglingId === item.id_expense}
+            onClick={() => togglePaid(item)}
+            className={cn(
+              "h-6 w-6",
+              payment
+                ? "border-success bg-success text-background hover:bg-success"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          />
+        )}
       </>
     );
   };
@@ -93,6 +102,7 @@ export function Expenses({ targetLabel, listTitle, idUserWallet, onSubmit, onEdi
       listTitle={listTitle}
       idKey="id_expense"
       manager={manager}
+      readOnly={readOnly}
       onSubmit={onSubmit}
       onEditChange={onEditChange}
       rowActions={renderPaidAction}

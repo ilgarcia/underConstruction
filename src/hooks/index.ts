@@ -12,3 +12,5 @@ export * from "./extra-expenses";
 export * from "./access";
 export * from "./modules";
 export * from "./meal-voucher";
+export * from "./groups";
+export * from "./cash-flow-view";

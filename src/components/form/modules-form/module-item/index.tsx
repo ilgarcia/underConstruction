@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Users, UtensilsCrossed, type LucideIcon } from "lucide-react";
+import { UtensilsCrossed, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import type { ModuleKey } from "@/helpers/modules";
@@ -9,7 +9,6 @@ import { ModuleItemProps } from "./types";
 
 const ICONS: Record<ModuleKey, LucideIcon> = {
   meal_voucher: UtensilsCrossed,
-  groups: Users,
 };
 
 /** One row of the module list: icon, name, what it does and its switch (or "Em breve"). */

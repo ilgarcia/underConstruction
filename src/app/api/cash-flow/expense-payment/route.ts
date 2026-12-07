@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getRequiredSession } from "@/lib/api-auth";
-import { denyUnlessOwnRecords, denyUnlessOwnWallet } from "@/lib/wallet-access";
+import { denyUnlessRecordAccess, denyUnlessWalletAccess } from "@/lib/wallet-access";
 
 const MONTH_KEY = /^\d{4}-\d{2}-01$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -27,7 +27,11 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const id_user_wallet = searchParams.get("wallet_id");
-  const denied = await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]);
+  const denied = await denyUnlessWalletAccess(
+    session.user.id_user,
+    [id_user_wallet],
+    { mode: "read" },
+  );
   if (denied) return denied;
 
   if (!id_user_wallet) {
@@ -66,7 +70,7 @@ export async function POST(request: Request) {
 
   const body = (await request.json()) as PaymentKey & { dt_paid?: string };
   const key = readKey(body);
-  const denied = await denyUnlessOwnRecords(
+  const denied = await denyUnlessRecordAccess(
     session.user.id_user,
     "tbl_expenses",
     "id_expense",
@@ -112,7 +116,7 @@ export async function DELETE(request: Request) {
   if (response) return response;
 
   const key = readKey((await request.json()) as PaymentKey);
-  const denied = await denyUnlessOwnRecords(
+  const denied = await denyUnlessRecordAccess(
     session.user.id_user,
     "tbl_expenses",
     "id_expense",
