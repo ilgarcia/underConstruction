@@ -22,7 +22,7 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 1. Tabelas que não existem (definição completa, igual às migrations 0001 a 0007)
+-- 1. Tabelas que não existem (definição completa, igual às migrations 0001 a 0008)
 -- ---------------------------------------------------------------------------
 
 create table if not exists tbl_allowed_users (
@@ -193,6 +193,32 @@ create table if not exists tbl_meal_vouchers (
   dt_updated timestamptz not null default now()
 );
 
+-- Igual à migration 0008: grupos e as pessoas de cada grupo (com o convite por e-mail)
+create table if not exists tbl_groups (
+  id_group uuid primary key default gen_random_uuid(),
+  ds_name text not null check (char_length(ds_name) between 1 and 60),
+  id_creator_user uuid not null references tbl_users (id_user) on delete cascade,
+  ds_modules text[] not null default '{}',
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now()
+);
+
+create table if not exists tbl_group_members (
+  id_group_member uuid primary key default gen_random_uuid(),
+  id_group uuid not null references tbl_groups (id_group) on delete cascade,
+  id_user uuid not null references tbl_users (id_user) on delete cascade,
+  ds_permission text not null default 'view' check (ds_permission in ('edit', 'view')),
+  ds_status text not null default 'pending' check (ds_status in ('pending', 'accepted')),
+  id_invited_by uuid references tbl_users (id_user) on delete set null,
+  ds_confirm_token_hash text unique,
+  dt_confirm_expires timestamptz,
+  dt_invite_sent timestamptz,
+  dt_confirmed timestamptz,
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now(),
+  unique (id_group, id_user)
+);
+
 -- ---------------------------------------------------------------------------
 -- 2. Tabelas que já existiam: colunas, chaves, checks
 -- ---------------------------------------------------------------------------
@@ -210,7 +236,8 @@ declare
     'tbl_allowed_users', 'tbl_users', 'tbl_user_wallet', 'tbl_wallet_members',
     'tbl_expenses', 'tbl_extra_expenses', 'tbl_receivables', 'tbl_credit_cards',
     'tbl_credit_card_balances', 'tbl_credit_card_invoices', 'tbl_expense_payments',
-    'tbl_month_snapshots', 'tbl_wallet_modules', 'tbl_meal_vouchers'
+    'tbl_month_snapshots', 'tbl_wallet_modules', 'tbl_meal_vouchers',
+    'tbl_groups', 'tbl_group_members'
   ];
   t text;
 begin
@@ -296,7 +323,21 @@ begin
       ('tbl_meal_vouchers', 'id_user_wallet', 'uuid', true, null),
       ('tbl_meal_vouchers', 'vl_balance', 'numeric(14,2)', true, '0'),
       ('tbl_meal_vouchers', 'vl_amount', 'numeric(14,2)', true, '0'),
-      ('tbl_meal_vouchers', 'vl_day', 'smallint', true, '1')
+      ('tbl_meal_vouchers', 'vl_day', 'smallint', true, '1'),
+      ('tbl_groups', 'id_group', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_groups', 'ds_name', 'text', true, null),
+      ('tbl_groups', 'id_creator_user', 'uuid', true, null),
+      ('tbl_groups', 'ds_modules', 'text[]', true, '''{}'''),
+      ('tbl_group_members', 'id_group_member', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_group_members', 'id_group', 'uuid', true, null),
+      ('tbl_group_members', 'id_user', 'uuid', true, null),
+      ('tbl_group_members', 'ds_permission', 'text', true, '''view'''),
+      ('tbl_group_members', 'ds_status', 'text', true, '''pending'''),
+      ('tbl_group_members', 'id_invited_by', 'uuid', false, null),
+      ('tbl_group_members', 'ds_confirm_token_hash', 'text', false, null),
+      ('tbl_group_members', 'dt_confirm_expires', 'timestamp with time zone', false, null),
+      ('tbl_group_members', 'dt_invite_sent', 'timestamp with time zone', false, null),
+      ('tbl_group_members', 'dt_confirmed', 'timestamp with time zone', false, null)
     ) v(tbl, col, typ, nn, def)
     union all
     select t2, c, 'timestamp with time zone', true, 'now()'
@@ -358,7 +399,8 @@ begin
         'id_extra_expense', 'id_receivable', 'id_credit_card', 'id_credit_card_balance',
         'id_credit_card_invoice', 'id_expense_payment', 'ds_email', 'ds_description',
         'vl_amount', 'vl_day', 'dt_month', 'id_month_snapshot', 'vl_closing', 'vl_lowest',
-        'dt_lowest', 'id_wallet_module', 'ds_module', 'id_meal_voucher'
+        'dt_lowest', 'id_wallet_module', 'ds_module', 'id_meal_voucher', 'id_group',
+        'ds_name', 'id_creator_user', 'id_group_member'
       )
   loop
     execute format('alter table %I alter column %I drop not null', r.tbl, r.col);
@@ -377,7 +419,9 @@ begin
       when 'tbl_expense_payments' then 'id_expense_payment'
       when 'tbl_month_snapshots' then 'id_month_snapshot'
       when 'tbl_wallet_modules' then 'id_wallet_module'
-      when 'tbl_meal_vouchers' then 'id_meal_voucher' end;
+      when 'tbl_meal_vouchers' then 'id_meal_voucher'
+      when 'tbl_groups' then 'id_group'
+      when 'tbl_group_members' then 'id_group_member' end;
     if not exists (select 1 from pg_constraint
                    where conrelid = ('public.' || t)::regclass and contype = 'p') then
       begin
@@ -402,7 +446,9 @@ begin
       ('tbl_expense_payments', array['id_expense', 'dt_month']),
       ('tbl_month_snapshots', array['id_user_wallet', 'dt_month']),
       ('tbl_wallet_modules', array['id_user_wallet', 'ds_module']),
-      ('tbl_meal_vouchers', array['id_user_wallet'])
+      ('tbl_meal_vouchers', array['id_user_wallet']),
+      ('tbl_group_members', array['id_group', 'id_user']),
+      ('tbl_group_members', array['ds_confirm_token_hash'])
     ) v(tbl, cols)
   loop
     if not exists (
@@ -440,7 +486,10 @@ begin
       ('tbl_expense_payments', 'id_expense', 'tbl_expenses', 'id_expense'),
       ('tbl_month_snapshots', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
       ('tbl_wallet_modules', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
-      ('tbl_meal_vouchers', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet')
+      ('tbl_meal_vouchers', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
+      ('tbl_groups', 'id_creator_user', 'tbl_users', 'id_user'),
+      ('tbl_group_members', 'id_group', 'tbl_groups', 'id_group'),
+      ('tbl_group_members', 'id_user', 'tbl_users', 'id_user')
     ) v(tbl, col, ref_tbl, ref_col)
   loop
     if not exists (
@@ -535,7 +584,10 @@ begin
       ('tbl_wallet_modules', 'ds_module', 'ds_module ~ ''^[a-z_]+$'''),
       ('tbl_meal_vouchers', 'vl_balance', 'vl_balance >= 0'),
       ('tbl_meal_vouchers', 'vl_amount', 'vl_amount >= 0'),
-      ('tbl_meal_vouchers', 'vl_day', 'vl_day between 1 and 31')
+      ('tbl_meal_vouchers', 'vl_day', 'vl_day between 1 and 31'),
+      ('tbl_groups', 'ds_name', 'char_length(ds_name) between 1 and 60'),
+      ('tbl_group_members', 'ds_permission', 'ds_permission in (''edit'', ''view'')'),
+      ('tbl_group_members', 'ds_status', 'ds_status in (''pending'', ''accepted'')')
     ) v(tbl, col, expr)
   loop
     if not exists (
@@ -567,6 +619,27 @@ create unique index if not exists tbl_allowed_users_ds_confirm_token_hash_key
   on tbl_allowed_users (ds_confirm_token_hash)
   where ds_confirm_token_hash is not null;
 
+-- Grupos (migration 0008): "meus grupos" e grupos de quem criou
+create index if not exists idx_group_members_user on tbl_group_members (id_user);
+create index if not exists idx_groups_creator on tbl_groups (id_creator_user);
+
+-- Quem convidou: ON DELETE SET NULL (o convite fica, só sem o autor)
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint k
+    join pg_attribute a on a.attrelid = k.conrelid and a.attnum = k.conkey[1]
+    where k.conrelid = 'public.tbl_group_members'::regclass and k.contype = 'f'
+      and a.attname = 'id_invited_by' and k.confdeltype = 'n'
+  ) then
+    alter table tbl_group_members
+      add constraint fk_tbl_group_members_id_invited_by foreign key (id_invited_by)
+      references tbl_users (id_user) on delete set null not valid;
+    raise notice 'FK criada: tbl_group_members.id_invited_by → tbl_users (set null)';
+  end if;
+end;
+$$;
+
 do $$
 declare
   t text;
@@ -575,7 +648,8 @@ begin
     'tbl_allowed_users', 'tbl_users', 'tbl_user_wallet', 'tbl_wallet_members',
     'tbl_expenses', 'tbl_extra_expenses', 'tbl_receivables', 'tbl_credit_cards',
     'tbl_credit_card_balances', 'tbl_credit_card_invoices', 'tbl_expense_payments',
-    'tbl_month_snapshots', 'tbl_wallet_modules', 'tbl_meal_vouchers'
+    'tbl_month_snapshots', 'tbl_wallet_modules', 'tbl_meal_vouchers',
+    'tbl_groups', 'tbl_group_members'
   ]
   loop
     execute format(

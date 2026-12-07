@@ -2,18 +2,14 @@
 
 import * as React from "react";
 import {
-  useWalletInit,
-  useReceivableList,
-  useExpensesList,
-  useExtraExpenseList,
-  useCreditCardInit,
-  useCreditCardInvoices,
-  useCardCharges,
-  useExpensePaymentList,
+  useCashFlowView,
+  useCashFlowViewData,
+  useCashFlowWallets,
   useMonthSnapshotSync,
   useWalletModules,
   useMealVoucher,
 } from "@/hooks";
+import { joinNames } from "@/helpers/groups";
 import { Paper } from "@/components/custom";
 import { CashFlowChart } from "./cash-flow-chart";
 import {
@@ -57,20 +53,30 @@ export function CashFlowForm() {
     return new Date(today.getFullYear(), today.getMonth(), today.getDate());
   });
 
-  const { wallet, isLoading: isWalletLoading } = useWalletInit();
-  const walletId = wallet?.id_user_wallet;
-  const initialBalance = wallet?.vl_balance ? Number(wallet.vl_balance) : 0;
-  const { receivables } = useReceivableList(walletId);
-  const { expenses } = useExpensesList(walletId);
-  const { extraExpenses } = useExtraExpenseList(walletId);
-  const { creditCards } = useCreditCardInit(walletId);
-  const { invoices } = useCreditCardInvoices(walletId);
-  const creditCardBalances = useCardCharges(walletId);
-  const { payments: expensePayments } = useExpensePaymentList(walletId);
-  const { isEnabled } = useWalletModules(walletId);
-  const showMealVoucher = isEnabled("meal_voucher");
+  const view = useCashFlowView();
+  const isGroupView = view.selection.kind === "group";
+  // One wallet at a time for the parts that are not summed (history, meal voucher)
+  const walletId = view.walletIds.length === 1 ? view.walletIds[0] : undefined;
+  const { totalBalance: initialBalance, isLoading: isWalletsLoading } = useCashFlowWallets(
+    view.walletIds,
+  );
+  const {
+    receivables,
+    expenses,
+    extraExpenses,
+    creditCards,
+    invoices,
+    creditCardBalances,
+    expensePayments,
+  } = useCashFlowViewData(view.walletIds);
+
+  // Someone else's voucher only when their group also shares the Vale-refeição module
+  const mealVoucherWalletId =
+    view.isSelf || view.group?.ds_modules.includes("meal_voucher") ? walletId : undefined;
+  const { isEnabled } = useWalletModules(mealVoucherWalletId);
+  const showMealVoucher = !isGroupView && isEnabled("meal_voucher");
   const { mealVoucher, isLoading: isMealVoucherLoading } = useMealVoucher(
-    walletId,
+    mealVoucherWalletId,
     showMealVoucher,
   );
 
@@ -123,9 +129,10 @@ export function CashFlowForm() {
     [projection, initialBalance],
   );
 
-  // Keeps this month's row of the history up to date (frozen once the month ends)
+  // Keeps this month's row of the history up to date (frozen once the month ends); only the
+  // user's own data, never a group's sum or someone else's month
   useMonthSnapshotSync({
-    walletId,
+    walletId: view.isSelf ? walletId : undefined,
     today: startDate,
     month: months[0],
     receivables,
@@ -136,8 +143,10 @@ export function CashFlowForm() {
     invoices,
   });
 
-  // Nothing to project until the wallet arrives (also keeps server and client renders equal)
-  const isLoading = isWalletLoading || !wallet;
+  // Nothing to project until the wallets arrive (also keeps server and client renders equal)
+  const isLoading = view.isLoading || isWalletsLoading || (view.isSelf && !walletId);
+  // A whole group has no item lists to open (see SummaryCards)
+  const shownPanel = isGroupView ? null : openPanel;
 
   const togglePanel = (panel: PanelKey) => {
     setOpenPanel((current) => (current === panel ? null : panel));
@@ -162,12 +171,23 @@ export function CashFlowForm() {
     <div className="flex flex-col gap-6">
       <SectionNav items={sections} />
 
+      {!view.isSelf && view.group && (
+        <p role="status" className="border border-primary bg-accent px-4 py-3 text-sm">
+          {isGroupView
+            ? `Somando ${joinNames(view.group.members.map((m) => m.ds_name))}. ` +
+              "Para ver ou alterar os lançamentos, escolha uma pessoa no seletor."
+            : view.editWalletId
+              ? `Você está vendo e pode alterar o Fluxo de Caixa de ${view.person?.ds_name}.`
+              : `Você está vendo o Fluxo de Caixa de ${view.person?.ds_name}, sem alterar nada.`}
+        </p>
+      )}
+
       <div id={SECTION_IDS.summary} className={SECTION_CLASS}>
         <SummaryCards
-          openPanel={openPanel}
+          openPanel={shownPanel}
           onToggle={togglePanel}
           details={
-            openPanel && <DetailPanel panel={openPanel} onClose={() => setOpenPanel(null)} />
+            shownPanel && <DetailPanel panel={shownPanel} onClose={() => setOpenPanel(null)} />
           }
         />
       </div>
@@ -190,7 +210,7 @@ export function CashFlowForm() {
             missingInvoices={missingInvoices}
             isLoading={isLoading}
           />
-          <HistoryLink walletId={walletId} />
+          {view.isSelf && <HistoryLink walletId={walletId} />}
         </Paper>
       </div>
 
@@ -205,6 +225,7 @@ export function CashFlowForm() {
               mealVoucher={mealVoucher}
               summary={mealVoucherSummary}
               isLoading={isMealVoucherLoading}
+              readOnly={view.editWalletId === null}
             />
           </Paper>
         </div>

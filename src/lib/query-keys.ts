@@ -8,6 +8,8 @@ const cashFlowKeys = {
   /** Every list the projection reads (the history lives outside this prefix). */
   all: root,
   wallet: [...root, "wallet"] as const,
+  /** Someone else's wallet, read through a group (the own one stays under `wallet`). */
+  walletById: (walletId: string) => [...root, "wallet", walletId] as const,
   expenses: {
     all: [...root, "expenses"] as const,
     list: (walletId: string) => [...root, "expenses", walletId] as const,
@@ -52,6 +54,11 @@ const cashFlowKeys = {
    * so the month history must not wait for it.
    */
   mealVoucher: (walletId: string) => ["meal-voucher", walletId] as const,
+  /**
+   * Groups the page can show (the picker at the top). Under the "groups" prefix, so a change
+   * on the group pages refreshes it, and outside "cash-flow", so the history doesn't wait.
+   */
+  viewOptions: ["groups", "cash-flow-view"] as const,
 };
 
 /** Query keys of the Módulos page (also read by the pages that show optional modules). */

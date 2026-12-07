@@ -31,6 +31,9 @@ export * from "./page-breadcrumb/types";
 export * from "./dropdown/index";
 export * from "./dropdown/types";
 
+export * from "./cash-flow-view-select/index";
+export * from "./cash-flow-view-select/types";
+
 export * from "./paper/index";
 export * from "./paper/types";
 
@@ -56,3 +59,9 @@ export * from "./segmented-control/types";
 
 export * from "./role-select/index";
 export * from "./role-select/types";
+
+export * from "./permission-select/index";
+export * from "./permission-select/types";
+
+export * from "./module-chips/index";
+export * from "./module-chips/types";

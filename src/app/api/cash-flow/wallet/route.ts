@@ -1,18 +1,39 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getRequiredSession } from "@/lib/api-auth";
-import { denyUnlessOwnWallet } from "@/lib/wallet-access";
+import { denyUnlessWalletAccess } from "@/lib/wallet-access";
 
 /**
- * GET /api/cash-flow
- * Fetches the cash-flow for the authenticated user.
- * Creates one with vl_balance = 0 if it doesn't exist.
+ * GET /api/cash-flow/wallet
+ * Fetches the wallet of the authenticated user, creating one with vl_balance = 0 if it
+ * doesn't exist. With ?wallet_id=, fetches that wallet instead: it must be the user's own
+ * or belong to someone active in a group with them that shares the Fluxo de Caixa.
  */
-async function GET() {
+async function GET(request: Request) {
   const { session, response } = await getRequiredSession();
   if (response) return response;
 
   const id_user = session.user.id_user;
+  const walletId = new URL(request.url).searchParams.get("wallet_id");
+
+  if (walletId) {
+    const denied = await denyUnlessWalletAccess(id_user, [walletId], { mode: "read" });
+    if (denied) return denied;
+
+    const { data, error } = await supabaseAdmin
+      .from("tbl_user_wallet")
+      .select("*")
+      .eq("id_user_wallet", walletId)
+      .single();
+
+    if (error) {
+      return NextResponse.json(
+        { error: `Failed to fetch wallet: ${error.message}` },
+        { status: 500 },
+      );
+    }
+    return NextResponse.json(data);
+  }
 
   const { data: existing, error: fetchError } = await supabaseAdmin
     .from("tbl_user_wallet")
@@ -49,8 +70,8 @@ async function GET() {
 }
 
 /**
- * PATCH /api/cash-flow
- * Updates the vl_balance of a wallet record by id_user_wallet.
+ * PATCH /api/cash-flow/wallet
+ * Updates the vl_balance of a wallet record by id_user_wallet (own, or "Pode editar").
  * Body: { id_user_wallet: string; vl_balance: number }
  */
 async function PATCH(request: Request) {
@@ -63,7 +84,7 @@ async function PATCH(request: Request) {
   };
 
   const { id_user_wallet, vl_balance } = body;
-  const denied = await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]);
+  const denied = await denyUnlessWalletAccess(session.user.id_user, [id_user_wallet]);
   if (denied) return denied;
 
   if (!id_user_wallet || vl_balance === undefined) {

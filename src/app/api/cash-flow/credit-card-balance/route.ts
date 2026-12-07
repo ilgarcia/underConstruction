@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getRequiredSession } from "@/lib/api-auth";
 import {
-  denyUnlessOwnCardRecords,
-  denyUnlessOwnCards,
-  denyUnlessOwnWallet,
+  denyUnlessCardRecordAccess,
+  denyUnlessCardAccess,
+  denyUnlessWalletAccess,
 } from "@/lib/wallet-access";
 
 /**
@@ -20,8 +20,8 @@ export async function GET(request: Request) {
   const id_credit_card = searchParams.get("wallet_id");
   const id_user_wallet = searchParams.get("id_user_wallet");
   const denied =
-    (await denyUnlessOwnCards(session.user.id_user, [id_credit_card]))
-    ?? (await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]));
+    (await denyUnlessCardAccess(session.user.id_user, [id_credit_card], { mode: "read" }))
+    ?? (await denyUnlessWalletAccess(session.user.id_user, [id_user_wallet], { mode: "read" }));
   if (denied) return denied;
 
   if (!id_credit_card && !id_user_wallet) {
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
   const cardIds = (isBatch ? body : [body]).map(
     (item: Record<string, unknown>) => item.id_user_wallet,
   );
-  const denied = await denyUnlessOwnCards(session.user.id_user, cardIds);
+  const denied = await denyUnlessCardAccess(session.user.id_user, cardIds);
   if (denied) return denied;
 
   if (isBatch) {
@@ -148,7 +148,7 @@ export async function DELETE(request: Request) {
   if (response) return response;
 
   const { ids } = (await request.json()) as { ids: string[] };
-  const denied = await denyUnlessOwnCardRecords(
+  const denied = await denyUnlessCardRecordAccess(
     session.user.id_user,
     "tbl_credit_card_balances",
     "id_credit_card_balance",
@@ -194,7 +194,7 @@ export async function PATCH(request: Request) {
   };
 
   const { id_credit_card_balance, ds_description, vl_amount, vl_day } = body;
-  const denied = await denyUnlessOwnCardRecords(
+  const denied = await denyUnlessCardRecordAccess(
     session.user.id_user,
     "tbl_credit_card_balances",
     "id_credit_card_balance",

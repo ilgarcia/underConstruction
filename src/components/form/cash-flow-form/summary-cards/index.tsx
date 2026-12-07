@@ -14,14 +14,11 @@ import {
 import { summarizeMonthExpenses } from "@/helpers/expense-payment";
 import { AutoSaveInput } from "@/components/custom";
 import {
-  useWalletInit,
   useWalletUpdate,
-  useReceivableList,
-  useExpensesList,
-  useExpensePaymentList,
-  useExtraExpenseList,
-  useCreditCardInit,
-  useCardInvoiceSchedule,
+  useCashFlowView,
+  useCashFlowViewData,
+  useCashFlowWallets,
+  useInvoiceScheduleFrom,
 } from "@/hooks";
 import type { PanelKey } from "../types";
 import { NextInvoice } from "./next-invoice";
@@ -98,15 +95,15 @@ function ToggleButton({
  * all cards from sm up.
  */
 export function SummaryCards({ openPanel, onToggle, details }: SummaryCardsProps) {
-  const { wallet } = useWalletInit();
-  const idUserWallet = wallet?.id_user_wallet;
+  const view = useCashFlowView();
   const { updateBalance } = useWalletUpdate();
-  const { receivables } = useReceivableList(idUserWallet);
-  const { expenses } = useExpensesList(idUserWallet);
-  const { payments: expensePayments } = useExpensePaymentList(idUserWallet);
-  const { extraExpenses } = useExtraExpenseList(idUserWallet);
-  const { creditCards } = useCreditCardInit(idUserWallet);
-  const { getSchedule } = useCardInvoiceSchedule(idUserWallet);
+  const { receivables, expenses, expensePayments, extraExpenses, creditCards, ...lists } =
+    useCashFlowViewData(view.walletIds);
+  const { wallets, totalBalance } = useCashFlowWallets(view.walletIds);
+  const getSchedule = useInvoiceScheduleFrom(lists.invoices, lists.creditCardBalances);
+  // The whole group is a sum: its items open one person at a time
+  const showDetails = view.selection.kind !== "group";
+  const balanceWalletId = wallets.length === 1 ? view.editWalletId : null;
 
   const today = new Date();
   const monthKey = toMonthKey(today);
@@ -121,9 +118,9 @@ export function SummaryCards({ openPanel, onToggle, details }: SummaryCardsProps
   const fixedBills = summarizeMonthExpenses(expenses, expensePayments, today);
 
   const saveBalance = async (value: number | string) => {
-    if (!idUserWallet) return;
+    if (!balanceWalletId) return;
     try {
-      await updateBalance(idUserWallet, Number(value));
+      await updateBalance(balanceWalletId, Number(value));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao salvar o saldo.");
       throw err;
@@ -137,21 +134,24 @@ export function SummaryCards({ openPanel, onToggle, details }: SummaryCardsProps
     >
       <Tile order="balance">
         <AutoSaveInput
-          label="Saldo em conta"
-          value={wallet?.vl_balance ? Number(wallet.vl_balance) : 0}
+          key={view.walletIds.join("|")}
+          label={showDetails ? "Saldo em conta" : "Saldo somado"}
+          value={totalBalance}
           onSave={saveBalance}
-          disabled={!wallet}
+          disabled={!balanceWalletId}
         />
       </Tile>
 
       <Tile order="card" active={openPanel === "card"}>
         <NextInvoice creditCards={creditCards} getSchedule={getSchedule} />
-        <ToggleButton
-          panel="card"
-          label="Ver faturas e cartões"
-          openPanel={openPanel}
-          onToggle={onToggle}
-        />
+        {showDetails && (
+          <ToggleButton
+            panel="card"
+            label="Ver faturas e cartões"
+            openPanel={openPanel}
+            onToggle={onToggle}
+          />
+        )}
       </Tile>
 
       <Tile order="expenses" active={openPanel === "expenses"}>
@@ -163,12 +163,14 @@ export function SummaryCards({ openPanel, onToggle, details }: SummaryCardsProps
           Falta pagar · já pago{" "}
           <span className="font-mono text-success">{formatCurrency(fixedBills.paid)}</span>
         </span>
-        <ToggleButton
-          panel="expenses"
-          label="Ver contas"
-          openPanel={openPanel}
-          onToggle={onToggle}
-        />
+        {showDetails && (
+          <ToggleButton
+            panel="expenses"
+            label="Ver contas"
+            openPanel={openPanel}
+            onToggle={onToggle}
+          />
+        )}
       </Tile>
 
       <Tile order="extras" active={openPanel === "extras"}>
@@ -176,12 +178,14 @@ export function SummaryCards({ openPanel, onToggle, details }: SummaryCardsProps
           Gastos extras · {monthShort}
         </span>
         <span className="font-mono text-xl font-bold">− {formatCurrency(totalExtras)}</span>
-        <ToggleButton
-          panel="extras"
-          label="Ver gastos extras"
-          openPanel={openPanel}
-          onToggle={onToggle}
-        />
+        {showDetails && (
+          <ToggleButton
+            panel="extras"
+            label="Ver gastos extras"
+            openPanel={openPanel}
+            onToggle={onToggle}
+          />
+        )}
       </Tile>
 
       <Tile order="receivables" active={openPanel === "receivables"}>
@@ -191,12 +195,14 @@ export function SummaryCards({ openPanel, onToggle, details }: SummaryCardsProps
         <span className="font-mono text-xl font-bold text-success">
           + {formatCurrency(totalReceivables)}
         </span>
-        <ToggleButton
-          panel="receivables"
-          label="Ver recebíveis"
-          openPanel={openPanel}
-          onToggle={onToggle}
-        />
+        {showDetails && (
+          <ToggleButton
+            panel="receivables"
+            label="Ver recebíveis"
+            openPanel={openPanel}
+            onToggle={onToggle}
+          />
+        )}
       </Tile>
 
       {openPanel && details && (

@@ -61,4 +61,6 @@ export interface TransactionManagerProps<
   rowActions?: (item: T) => ReactNode;
   /** Dims a row of the list (e.g. a bill already paid this month). */
   isRowMuted?: (item: T) => boolean;
+  /** Only the list: no form, edit or delete (someone else's data with "Só visualizar"). */
+  readOnly?: boolean;
 }

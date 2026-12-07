@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getRequiredSession } from "@/lib/api-auth";
-import { denyUnlessOwnRecords, denyUnlessOwnWallet } from "@/lib/wallet-access";
+import { denyUnlessRecordAccess, denyUnlessWalletAccess } from "@/lib/wallet-access";
 import { toFrequency } from "@/helpers/month";
 
 /**
@@ -14,7 +14,11 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const id_user_wallet = searchParams.get("wallet_id");
-  const denied = await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]);
+  const denied = await denyUnlessWalletAccess(
+    session.user.id_user,
+    [id_user_wallet],
+    { mode: "read" },
+  );
   if (denied) return denied;
 
   if (!id_user_wallet) {
@@ -50,11 +54,11 @@ export async function POST(request: Request) {
 
   const body = await request.json();
   const isBatch = Array.isArray(body);
-  // Cada item só pode ir para a carteira de quem está logado
+  // Cada item só pode ir para a própria carteira ou a de alguém do grupo com "Pode editar"
   const walletIds = (isBatch ? body : [body]).map(
     (item: Record<string, unknown>) => item.id_user_wallet,
   );
-  const denied = await denyUnlessOwnWallet(session.user.id_user, walletIds);
+  const denied = await denyUnlessWalletAccess(session.user.id_user, walletIds);
   if (denied) return denied;
 
   if (isBatch) {
@@ -133,7 +137,7 @@ export async function DELETE(request: Request) {
   if (response) return response;
 
   const { ids } = (await request.json()) as { ids: string[] };
-  const denied = await denyUnlessOwnRecords(
+  const denied = await denyUnlessRecordAccess(
     session.user.id_user,
     "tbl_receivables",
     "id_receivable",
@@ -182,7 +186,7 @@ export async function PATCH(request: Request) {
   };
 
   const { id_receivable, ds_description, vl_amount, vl_day } = body;
-  const denied = await denyUnlessOwnRecords(
+  const denied = await denyUnlessRecordAccess(
     session.user.id_user,
     "tbl_receivables",
     "id_receivable",

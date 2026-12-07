@@ -74,6 +74,7 @@ export function TransactionManager<
   onEditChange,
   rowActions,
   isRowMuted,
+  readOnly = false,
 }: TransactionManagerProps<T, K>) {
   const {
     items,
@@ -191,6 +192,26 @@ export function TransactionManager<
   };
 
 
+  const list = (
+    <CustomList<T>
+      title={listTitle ?? `${targetLabel} Cadastrados`}
+      items={items}
+      idKey={idKey}
+      columns={withFrequency ? frequencyColumns : baseColumns}
+      isLoading={isLoading}
+      onDeleteBatch={readOnly ? undefined : handleDelete}
+      onUndo={readOnly ? undefined : handleUndo}
+      onEdit={readOnly ? undefined : handleRowClick}
+      rowActions={rowActions}
+      isRowMuted={isRowMuted}
+      highlightedId={editItem?.[idKey]}
+      showConfirmation={false}
+      enableUndo={!readOnly}
+    />
+  );
+
+  if (readOnly) return <div className="space-y-5">{list}</div>;
+
   return (
     <div className="space-y-5">
       <Form {...form}>
@@ -247,21 +268,7 @@ export function TransactionManager<
 
       <hr className="border-border" />
 
-      <CustomList<T>
-        title={listTitle ?? `${targetLabel} Cadastrados`}
-        items={items}
-        idKey={idKey}
-        columns={withFrequency ? frequencyColumns : baseColumns}
-        isLoading={isLoading}
-        onDeleteBatch={handleDelete}
-        onUndo={handleUndo}
-        onEdit={handleRowClick}
-        rowActions={rowActions}
-        isRowMuted={isRowMuted}
-        highlightedId={editItem?.[idKey]}
-        showConfirmation={false}
-        enableUndo={true}
-      />
+      {list}
     </div>
   );
 }

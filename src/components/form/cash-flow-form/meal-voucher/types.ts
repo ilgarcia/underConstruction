@@ -6,4 +6,6 @@ export interface MealVoucherProps {
   mealVoucher: MealVoucherRecord | null;
   summary: MealVoucherSummary;
   isLoading: boolean;
+  /** Someone else's voucher with "Só visualizar": shown, not changed. */
+  readOnly?: boolean;
 }

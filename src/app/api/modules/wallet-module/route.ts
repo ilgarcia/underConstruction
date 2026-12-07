@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { getRequiredSession } from "@/lib/api-auth";
-import { denyUnlessOwnWallet } from "@/lib/wallet-access";
+import { denyUnlessWalletAccess } from "@/lib/wallet-access";
 import { isAvailableModule } from "@/helpers/modules";
 
 /**
@@ -14,7 +14,11 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const id_user_wallet = searchParams.get("wallet_id");
-  const denied = await denyUnlessOwnWallet(session.user.id_user, [id_user_wallet]);
+  const denied = await denyUnlessWalletAccess(
+    session.user.id_user,
+    [id_user_wallet],
+    { mode: "read", module: "meal_voucher" },
+  );
   if (denied) return denied;
 
   if (!id_user_wallet) {
@@ -46,7 +50,11 @@ export async function PUT(request: Request) {
   if (response) return response;
 
   const body = (await request.json()) as Record<string, unknown>;
-  const denied = await denyUnlessOwnWallet(session.user.id_user, [body.id_user_wallet]);
+  const denied = await denyUnlessWalletAccess(
+    session.user.id_user,
+    [body.id_user_wallet],
+    { mode: "own" },
+  );
   if (denied) return denied;
 
   const { id_user_wallet, ds_module, fl_enabled } = body;

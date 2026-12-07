@@ -75,20 +75,28 @@ function useCardCharges(idUserWallet: string | undefined): CreditCardBalanceReco
   return items;
 }
 
-function useCardInvoiceSchedule(idUserWallet: string | undefined): UseCardInvoiceScheduleResult {
-  const { getInvoiceAmount, saveInvoice } = useCreditCardInvoices(idUserWallet);
-  const charges = useCardCharges(idUserWallet);
+/**
+ * Builds the invoice schedule of any card from lists already loaded (one wallet or the sum
+ * of a group's wallets).
+ */
+function useInvoiceScheduleFrom(
+  invoices: CreditCardInvoiceRecord[],
+  charges: CreditCardBalanceRecord[],
+): UseCardInvoiceScheduleResult["getSchedule"] {
   const [today] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), now.getDate());
   });
 
-  const getSchedule = useCallback(
+  return useCallback(
     (card: CreditCardRecord, count: number): InvoiceRow[] => {
       const cardCharges = charges.filter((c) => c.id_credit_card === card.id_credit_card);
 
       return getUpcomingInvoices(card.vl_day, today, count).map(({ monthKey, dueDate }) => {
-        const launched = getInvoiceAmount(card.id_credit_card, monthKey);
+        const invoice = invoices.find(
+          (i) => i.id_credit_card === card.id_credit_card && i.dt_month === monthKey,
+        );
+        const launched = invoice ? Number(invoice.vl_amount) : 0;
         // Charges whose day already passed are already in the launched amount
         const recurring = getPendingRecurring(
           cardCharges,
@@ -101,8 +109,14 @@ function useCardInvoiceSchedule(idUserWallet: string | undefined): UseCardInvoic
         return { monthKey, dueDate, launched, recurring, total: launched + recurring, closed };
       });
     },
-    [charges, getInvoiceAmount, today],
+    [charges, invoices, today],
   );
+}
+
+function useCardInvoiceSchedule(idUserWallet: string | undefined): UseCardInvoiceScheduleResult {
+  const { invoices, saveInvoice } = useCreditCardInvoices(idUserWallet);
+  const charges = useCardCharges(idUserWallet);
+  const getSchedule = useInvoiceScheduleFrom(invoices, charges);
 
   return { getSchedule, saveInvoice };
 }
@@ -115,4 +129,9 @@ export type {
   UseCreditCardInvoicesResult,
 } from "./types";
 
-export { useCreditCardInvoices, useCardCharges, useCardInvoiceSchedule };
+export {
+  useCreditCardInvoices,
+  useCardCharges,
+  useInvoiceScheduleFrom,
+  useCardInvoiceSchedule,
+};

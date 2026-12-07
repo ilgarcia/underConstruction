@@ -8,7 +8,8 @@ exp_tables(tbl) as (values
   ('tbl_allowed_users'), ('tbl_users'), ('tbl_user_wallet'), ('tbl_wallet_members'),
   ('tbl_expenses'), ('tbl_extra_expenses'), ('tbl_receivables'), ('tbl_credit_cards'),
   ('tbl_credit_card_balances'), ('tbl_credit_card_invoices'), ('tbl_expense_payments'),
-  ('tbl_month_snapshots'), ('tbl_wallet_modules'), ('tbl_meal_vouchers')
+  ('tbl_month_snapshots'), ('tbl_wallet_modules'), ('tbl_meal_vouchers'),
+  ('tbl_groups'), ('tbl_group_members')
 ),
 -- tabela, coluna, tipo, not null, tem default
 exp_cols(tbl, col, typ, nn, has_def) as (values
@@ -95,7 +96,22 @@ exp_cols(tbl, col, typ, nn, has_def) as (values
   ('tbl_meal_vouchers', 'id_user_wallet', 'uuid', true, false),
   ('tbl_meal_vouchers', 'vl_balance', 'numeric(14,2)', true, true),
   ('tbl_meal_vouchers', 'vl_amount', 'numeric(14,2)', true, true),
-  ('tbl_meal_vouchers', 'vl_day', 'smallint', true, true)
+  ('tbl_meal_vouchers', 'vl_day', 'smallint', true, true),
+  -- grupos (migration 0008)
+  ('tbl_groups', 'id_group', 'uuid', true, true),
+  ('tbl_groups', 'ds_name', 'text', true, false),
+  ('tbl_groups', 'id_creator_user', 'uuid', true, false),
+  ('tbl_groups', 'ds_modules', 'text[]', true, true),
+  ('tbl_group_members', 'id_group_member', 'uuid', true, true),
+  ('tbl_group_members', 'id_group', 'uuid', true, false),
+  ('tbl_group_members', 'id_user', 'uuid', true, false),
+  ('tbl_group_members', 'ds_permission', 'text', true, true),
+  ('tbl_group_members', 'ds_status', 'text', true, true),
+  ('tbl_group_members', 'id_invited_by', 'uuid', false, false),
+  ('tbl_group_members', 'ds_confirm_token_hash', 'text', false, false),
+  ('tbl_group_members', 'dt_confirm_expires', 'timestamp with time zone', false, false),
+  ('tbl_group_members', 'dt_invite_sent', 'timestamp with time zone', false, false),
+  ('tbl_group_members', 'dt_confirmed', 'timestamp with time zone', false, false)
   -- dt_created e dt_updated entram abaixo para todas as tabelas
 ),
 all_exp_cols as (
@@ -136,7 +152,9 @@ exp_pk(tbl, cols) as (values
   ('tbl_expense_payments', array['id_expense_payment']),
   ('tbl_month_snapshots', array['id_month_snapshot']),
   ('tbl_wallet_modules', array['id_wallet_module']),
-  ('tbl_meal_vouchers', array['id_meal_voucher'])
+  ('tbl_meal_vouchers', array['id_meal_voucher']),
+  ('tbl_groups', array['id_group']),
+  ('tbl_group_members', array['id_group_member'])
 ),
 exp_uq(tbl, cols) as (values
   ('tbl_allowed_users', array['ds_email']),
@@ -147,7 +165,9 @@ exp_uq(tbl, cols) as (values
   ('tbl_expense_payments', array['dt_month', 'id_expense']),
   ('tbl_month_snapshots', array['dt_month', 'id_user_wallet']),
   ('tbl_wallet_modules', array['ds_module', 'id_user_wallet']),
-  ('tbl_meal_vouchers', array['id_user_wallet'])
+  ('tbl_meal_vouchers', array['id_user_wallet']),
+  ('tbl_group_members', array['id_group', 'id_user']),
+  ('tbl_group_members', array['ds_confirm_token_hash'])
 ),
 exp_fk(tbl, col, ref_tbl) as (values
   ('tbl_user_wallet', 'id_user', 'tbl_users'),
@@ -162,7 +182,11 @@ exp_fk(tbl, col, ref_tbl) as (values
   ('tbl_expense_payments', 'id_expense', 'tbl_expenses'),
   ('tbl_month_snapshots', 'id_user_wallet', 'tbl_user_wallet'),
   ('tbl_wallet_modules', 'id_user_wallet', 'tbl_user_wallet'),
-  ('tbl_meal_vouchers', 'id_user_wallet', 'tbl_user_wallet')
+  ('tbl_meal_vouchers', 'id_user_wallet', 'tbl_user_wallet'),
+  ('tbl_groups', 'id_creator_user', 'tbl_users'),
+  ('tbl_group_members', 'id_group', 'tbl_groups'),
+  ('tbl_group_members', 'id_user', 'tbl_users')
+  -- tbl_group_members.id_invited_by é ON DELETE SET NULL: conferida à parte, abaixo
 ),
 exp_ck(tbl, col) as (values
   ('tbl_allowed_users', 'ds_invite_status'), ('tbl_users', 'ds_role'),
@@ -185,12 +209,15 @@ exp_ck(tbl, col) as (values
   ('tbl_month_snapshots', 'vl_extra'), ('tbl_month_snapshots', 'nr_extra'),
   ('tbl_wallet_modules', 'ds_module'),
   ('tbl_meal_vouchers', 'vl_balance'), ('tbl_meal_vouchers', 'vl_amount'),
-  ('tbl_meal_vouchers', 'vl_day')
+  ('tbl_meal_vouchers', 'vl_day'),
+  ('tbl_groups', 'ds_name'),
+  ('tbl_group_members', 'ds_permission'), ('tbl_group_members', 'ds_status')
 ),
 exp_idx(name) as (values
   ('idx_wallet_members_user'), ('idx_expenses_wallet'), ('idx_extra_expenses_wallet'),
   ('idx_receivables_wallet'), ('idx_credit_cards_wallet'), ('idx_credit_card_balances_card'),
-  ('tbl_allowed_users_ds_confirm_token_hash_key')
+  ('tbl_allowed_users_ds_confirm_token_hash_key'),
+  ('idx_group_members_user'), ('idx_groups_creator')
 ),
 checks(categoria, item, status, detalhe) as (
   -- extensão e função
@@ -271,6 +298,19 @@ checks(categoria, item, status, detalhe) as (
            else 'esperado on delete cascade'
          end
   from exp_fk e where exists (select 1 from act_tables t where t.tbl = e.tbl)
+  -- quem convidou: se a pessoa for apagada, o convite fica, só sem o autor (migration 0008)
+  union all
+  select '8 chave estrangeira', 'tbl_group_members.id_invited_by → tbl_users',
+         case
+           when exists (select 1 from cons c where c.tbl = 'tbl_group_members' and c.contype = 'f'
+                          and c.cols = array['id_invited_by'] and c.ref_tbl = 'tbl_users'
+                          and c.deltype = 'n') then 'OK'
+           when exists (select 1 from cons c where c.tbl = 'tbl_group_members' and c.contype = 'f'
+                          and c.cols = array['id_invited_by']) then 'DIFERENTE'
+           else 'FALTA'
+         end,
+         'esperado on delete set null'
+  where exists (select 1 from act_tables t where t.tbl = 'tbl_group_members')
   -- checks
   union all
   select '9 check', e.tbl || '.' || e.col,
