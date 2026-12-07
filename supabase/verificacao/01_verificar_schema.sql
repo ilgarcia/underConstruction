@@ -9,7 +9,7 @@ exp_tables(tbl) as (values
   ('tbl_expenses'), ('tbl_extra_expenses'), ('tbl_receivables'), ('tbl_credit_cards'),
   ('tbl_credit_card_balances'), ('tbl_credit_card_invoices'), ('tbl_expense_payments'),
   ('tbl_month_snapshots'), ('tbl_wallet_modules'), ('tbl_meal_vouchers'),
-  ('tbl_groups'), ('tbl_group_members')
+  ('tbl_groups'), ('tbl_group_members'), ('tbl_receivable_payments')
 ),
 -- tabela, coluna, tipo, not null, tem default
 exp_cols(tbl, col, typ, nn, has_def) as (values
@@ -72,6 +72,11 @@ exp_cols(tbl, col, typ, nn, has_def) as (values
   ('tbl_expense_payments', 'id_expense', 'uuid', true, false),
   ('tbl_expense_payments', 'dt_month', 'date', true, false),
   ('tbl_expense_payments', 'dt_paid', 'date', true, true),
+  -- recebíveis marcados como recebidos no mês (migration 0009)
+  ('tbl_receivable_payments', 'id_receivable_payment', 'uuid', true, true),
+  ('tbl_receivable_payments', 'id_receivable', 'uuid', true, false),
+  ('tbl_receivable_payments', 'dt_month', 'date', true, false),
+  ('tbl_receivable_payments', 'dt_received', 'date', true, true),
   -- histórico do mês (migration 0006)
   ('tbl_month_snapshots', 'id_month_snapshot', 'uuid', true, true),
   ('tbl_month_snapshots', 'id_user_wallet', 'uuid', true, false),
@@ -150,6 +155,7 @@ exp_pk(tbl, cols) as (values
   ('tbl_credit_card_balances', array['id_credit_card_balance']),
   ('tbl_credit_card_invoices', array['id_credit_card_invoice']),
   ('tbl_expense_payments', array['id_expense_payment']),
+  ('tbl_receivable_payments', array['id_receivable_payment']),
   ('tbl_month_snapshots', array['id_month_snapshot']),
   ('tbl_wallet_modules', array['id_wallet_module']),
   ('tbl_meal_vouchers', array['id_meal_voucher']),
@@ -163,6 +169,7 @@ exp_uq(tbl, cols) as (values
   ('tbl_wallet_members', array['id_user', 'id_user_wallet']),
   ('tbl_credit_card_invoices', array['dt_month', 'id_credit_card']),
   ('tbl_expense_payments', array['dt_month', 'id_expense']),
+  ('tbl_receivable_payments', array['dt_month', 'id_receivable']),
   ('tbl_month_snapshots', array['dt_month', 'id_user_wallet']),
   ('tbl_wallet_modules', array['ds_module', 'id_user_wallet']),
   ('tbl_meal_vouchers', array['id_user_wallet']),
@@ -180,6 +187,7 @@ exp_fk(tbl, col, ref_tbl) as (values
   ('tbl_credit_card_balances', 'id_credit_card', 'tbl_credit_cards'),
   ('tbl_credit_card_invoices', 'id_credit_card', 'tbl_credit_cards'),
   ('tbl_expense_payments', 'id_expense', 'tbl_expenses'),
+  ('tbl_receivable_payments', 'id_receivable', 'tbl_receivables'),
   ('tbl_month_snapshots', 'id_user_wallet', 'tbl_user_wallet'),
   ('tbl_wallet_modules', 'id_user_wallet', 'tbl_user_wallet'),
   ('tbl_meal_vouchers', 'id_user_wallet', 'tbl_user_wallet'),
@@ -202,6 +210,7 @@ exp_ck(tbl, col) as (values
   ('tbl_credit_card_balances', 'vl_amount'), ('tbl_credit_card_balances', 'vl_day'),
   ('tbl_credit_card_invoices', 'dt_month'), ('tbl_credit_card_invoices', 'vl_amount'),
   ('tbl_expense_payments', 'dt_month'),
+  ('tbl_receivable_payments', 'dt_month'),
   ('tbl_month_snapshots', 'dt_month'),
   ('tbl_month_snapshots', 'vl_receivables'), ('tbl_month_snapshots', 'nr_receivables'),
   ('tbl_month_snapshots', 'vl_expenses'), ('tbl_month_snapshots', 'nr_expenses'),

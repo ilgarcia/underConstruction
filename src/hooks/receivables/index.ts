@@ -12,7 +12,7 @@ import type {
 } from "./types";
 
 const ENDPOINT = "/api/cash-flow/receivable";
-const invalidate = [cashFlowKeys.receivables.all];
+const invalidate = [cashFlowKeys.receivables.all, cashFlowKeys.receivablePayments.all];
 
 function useReceivableCreate(): UseReceivableCreateResult {
   const mutation = useCashFlowMutation<

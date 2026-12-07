@@ -141,6 +141,19 @@ describe("simulateCashFlow", () => {
     expect(daily[daily.length - 1].value).toBe(-200);
   });
 
+  it("skips a receivable only in the month it was marked as received", () => {
+    const daily = simulateCashFlow({
+      ...emptyInput,
+      days: daysUntilEndOfMonth(startDate, 1),
+      receivables: [receivable({ vl_amount: 5000, vl_day: 10 })],
+      receivablePayments: [{ id_receivable: "r", dt_month: "2026-11-01" }],
+    });
+
+    expect(balanceOn(daily, 10)).toBe(1000);
+    // December: no receipt recorded, so it is added again
+    expect(daily[daily.length - 1].value).toBe(6000);
+  });
+
   it("moves day 31 to the last day of a 30-day month", () => {
     const daily = simulateCashFlow({
       ...emptyInput,

@@ -7,6 +7,7 @@ import type { CreditCardRecord } from "@/hooks/credit-card/types";
 import type { CreditCardInvoiceRecord } from "@/hooks/credit-card-invoice/types";
 import type { CreditCardBalanceRecord } from "@/hooks/credit-card-balance/types";
 import type { ExpensePaymentRecord } from "@/hooks/expense-payment/types";
+import type { ReceivablePaymentRecord } from "@/hooks/receivable-payment/types";
 
 /** One active person of a group, as the picker lists them. */
 interface CashFlowViewPerson {
@@ -82,6 +83,7 @@ interface UseCashFlowViewDataResult {
   invoices: CreditCardInvoiceRecord[];
   creditCardBalances: CreditCardBalanceRecord[];
   expensePayments: ExpensePaymentRecord[];
+  receivablePayments: ReceivablePaymentRecord[];
 }
 
 export type {

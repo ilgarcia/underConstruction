@@ -22,7 +22,7 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 1. Tabelas que não existem (definição completa, igual às migrations 0001 a 0008)
+-- 1. Tabelas que não existem (definição completa, igual às migrations 0001 a 0009)
 -- ---------------------------------------------------------------------------
 
 create table if not exists tbl_allowed_users (
@@ -151,6 +151,17 @@ create table if not exists tbl_expense_payments (
   unique (id_expense, dt_month)
 );
 
+-- Igual à migration 0009: uma linha por recebível já recebido em um mês de referência
+create table if not exists tbl_receivable_payments (
+  id_receivable_payment uuid primary key default gen_random_uuid(),
+  id_receivable uuid not null references tbl_receivables (id_receivable) on delete cascade,
+  dt_month date not null check (extract(day from dt_month) = 1),
+  dt_received date not null default current_date,
+  dt_created timestamptz not null default now(),
+  dt_updated timestamptz not null default now(),
+  unique (id_receivable, dt_month)
+);
+
 -- Igual à migration 0006: histórico do mês, uma linha por carteira e mês
 create table if not exists tbl_month_snapshots (
   id_month_snapshot uuid primary key default gen_random_uuid(),
@@ -237,7 +248,7 @@ declare
     'tbl_expenses', 'tbl_extra_expenses', 'tbl_receivables', 'tbl_credit_cards',
     'tbl_credit_card_balances', 'tbl_credit_card_invoices', 'tbl_expense_payments',
     'tbl_month_snapshots', 'tbl_wallet_modules', 'tbl_meal_vouchers',
-    'tbl_groups', 'tbl_group_members'
+    'tbl_groups', 'tbl_group_members', 'tbl_receivable_payments'
   ];
   t text;
 begin
@@ -301,6 +312,10 @@ begin
       ('tbl_expense_payments', 'id_expense', 'uuid', true, null),
       ('tbl_expense_payments', 'dt_month', 'date', true, null),
       ('tbl_expense_payments', 'dt_paid', 'date', true, 'current_date'),
+      ('tbl_receivable_payments', 'id_receivable_payment', 'uuid', true, 'gen_random_uuid()'),
+      ('tbl_receivable_payments', 'id_receivable', 'uuid', true, null),
+      ('tbl_receivable_payments', 'dt_month', 'date', true, null),
+      ('tbl_receivable_payments', 'dt_received', 'date', true, 'current_date'),
       ('tbl_month_snapshots', 'id_month_snapshot', 'uuid', true, 'gen_random_uuid()'),
       ('tbl_month_snapshots', 'id_user_wallet', 'uuid', true, null),
       ('tbl_month_snapshots', 'dt_month', 'date', true, null),
@@ -400,7 +415,7 @@ begin
         'id_credit_card_invoice', 'id_expense_payment', 'ds_email', 'ds_description',
         'vl_amount', 'vl_day', 'dt_month', 'id_month_snapshot', 'vl_closing', 'vl_lowest',
         'dt_lowest', 'id_wallet_module', 'ds_module', 'id_meal_voucher', 'id_group',
-        'ds_name', 'id_creator_user', 'id_group_member'
+        'ds_name', 'id_creator_user', 'id_group_member', 'id_receivable_payment'
       )
   loop
     execute format('alter table %I alter column %I drop not null', r.tbl, r.col);
@@ -417,6 +432,7 @@ begin
       when 'tbl_credit_card_balances' then 'id_credit_card_balance'
       when 'tbl_credit_card_invoices' then 'id_credit_card_invoice'
       when 'tbl_expense_payments' then 'id_expense_payment'
+      when 'tbl_receivable_payments' then 'id_receivable_payment'
       when 'tbl_month_snapshots' then 'id_month_snapshot'
       when 'tbl_wallet_modules' then 'id_wallet_module'
       when 'tbl_meal_vouchers' then 'id_meal_voucher'
@@ -434,7 +450,7 @@ begin
   end loop;
 
   -- 2d. Unique (o login faz upsert por ds_email; as faturas, por cartão + mês;
-  --     os pagamentos de contas fixas, por conta + mês; o histórico, por carteira + mês;
+  --     os pagamentos de contas fixas, por conta + mês; os recebimentos, por recebível + mês; o histórico, por carteira + mês;
   --     os módulos, por carteira + módulo; o vale-refeição, um por carteira)
   for r in
     select * from (values
@@ -444,6 +460,7 @@ begin
       ('tbl_wallet_members', array['id_user_wallet', 'id_user']),
       ('tbl_credit_card_invoices', array['id_credit_card', 'dt_month']),
       ('tbl_expense_payments', array['id_expense', 'dt_month']),
+      ('tbl_receivable_payments', array['id_receivable', 'dt_month']),
       ('tbl_month_snapshots', array['id_user_wallet', 'dt_month']),
       ('tbl_wallet_modules', array['id_user_wallet', 'ds_module']),
       ('tbl_meal_vouchers', array['id_user_wallet']),
@@ -484,6 +501,7 @@ begin
       ('tbl_credit_card_balances', 'id_credit_card', 'tbl_credit_cards', 'id_credit_card'),
       ('tbl_credit_card_invoices', 'id_credit_card', 'tbl_credit_cards', 'id_credit_card'),
       ('tbl_expense_payments', 'id_expense', 'tbl_expenses', 'id_expense'),
+      ('tbl_receivable_payments', 'id_receivable', 'tbl_receivables', 'id_receivable'),
       ('tbl_month_snapshots', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
       ('tbl_wallet_modules', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
       ('tbl_meal_vouchers', 'id_user_wallet', 'tbl_user_wallet', 'id_user_wallet'),
@@ -572,6 +590,7 @@ begin
       ('tbl_credit_card_invoices', 'dt_month', 'extract(day from dt_month) = 1'),
       ('tbl_credit_card_invoices', 'vl_amount', 'vl_amount >= 0'),
       ('tbl_expense_payments', 'dt_month', 'extract(day from dt_month) = 1'),
+      ('tbl_receivable_payments', 'dt_month', 'extract(day from dt_month) = 1'),
       ('tbl_month_snapshots', 'dt_month', 'extract(day from dt_month) = 1'),
       ('tbl_month_snapshots', 'vl_receivables', 'vl_receivables >= 0'),
       ('tbl_month_snapshots', 'nr_receivables', 'nr_receivables >= 0'),
@@ -649,7 +668,7 @@ begin
     'tbl_expenses', 'tbl_extra_expenses', 'tbl_receivables', 'tbl_credit_cards',
     'tbl_credit_card_balances', 'tbl_credit_card_invoices', 'tbl_expense_payments',
     'tbl_month_snapshots', 'tbl_wallet_modules', 'tbl_meal_vouchers',
-    'tbl_groups', 'tbl_group_members'
+    'tbl_groups', 'tbl_group_members', 'tbl_receivable_payments'
   ]
   loop
     execute format(

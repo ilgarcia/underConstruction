@@ -12,6 +12,7 @@ import {
   type MonthlyFrequency,
 } from "@/helpers/month";
 import { summarizeMonthExpenses } from "@/helpers/expense-payment";
+import { summarizeMonthReceivables } from "@/helpers/receivable-payment";
 import { AutoSaveInput } from "@/components/custom";
 import {
   useWalletUpdate,
@@ -97,8 +98,15 @@ function ToggleButton({
 export function SummaryCards({ openPanel, onToggle, details }: SummaryCardsProps) {
   const view = useCashFlowView();
   const { updateBalance } = useWalletUpdate();
-  const { receivables, expenses, expensePayments, extraExpenses, creditCards, ...lists } =
-    useCashFlowViewData(view.walletIds);
+  const {
+    receivables,
+    expenses,
+    expensePayments,
+    receivablePayments,
+    extraExpenses,
+    creditCards,
+    ...lists
+  } = useCashFlowViewData(view.walletIds);
   const { wallets, totalBalance } = useCashFlowWallets(view.walletIds);
   const getSchedule = useInvoiceScheduleFrom(lists.invoices, lists.creditCardBalances);
   // The whole group is a sum: its items open one person at a time
@@ -112,10 +120,11 @@ export function SummaryCards({ openPanel, onToggle, details }: SummaryCardsProps
     items
       .filter((i) => isActiveInMonth(i, monthKey))
       .reduce((sum, i) => sum + Number(i.vl_amount), 0);
-  const totalReceivables = sumActive(receivables);
   const totalExtras = sumActive(extraExpenses);
   // Fixed bills of this month: still to pay vs. marked as paid (or whose day already passed)
   const fixedBills = summarizeMonthExpenses(expenses, expensePayments, today);
+  // Receivables of this month: still to come vs. marked as received (or whose day already passed)
+  const monthReceivables = summarizeMonthReceivables(receivables, receivablePayments, today);
 
   const saveBalance = async (value: number | string) => {
     if (!balanceWalletId) return;
@@ -193,7 +202,13 @@ export function SummaryCards({ openPanel, onToggle, details }: SummaryCardsProps
           Recebíveis · {monthShort}
         </span>
         <span className="font-mono text-xl font-bold text-success">
-          + {formatCurrency(totalReceivables)}
+          + {formatCurrency(monthReceivables.pending)}
+        </span>
+        <span className="text-xs text-muted-foreground">
+          Falta receber · já recebido{" "}
+          <span className="font-mono text-success">
+            {formatCurrency(monthReceivables.received)}
+          </span>
         </span>
         {showDetails && (
           <ToggleButton

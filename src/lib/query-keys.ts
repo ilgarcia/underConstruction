@@ -27,6 +27,11 @@ const cashFlowKeys = {
     all: [...root, "receivables"] as const,
     list: (walletId: string) => [...root, "receivables", walletId] as const,
   },
+  /** Receivables marked as received, by reference month. */
+  receivablePayments: {
+    all: [...root, "receivable-payments"] as const,
+    list: (walletId: string) => [...root, "receivable-payments", walletId] as const,
+  },
   creditCards: {
     all: [...root, "credit-cards"] as const,
     list: (walletId: string) => [...root, "credit-cards", walletId] as const,

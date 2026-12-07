@@ -3,6 +3,7 @@ export * from "./expenses";
 export * from "./expense-payment";
 export * from "./month-snapshot";
 export * from "./receivables";
+export * from "./receivable-payment";
 export * from "./wallet";
 export * from "./user";
 export * from "./credit-card";
