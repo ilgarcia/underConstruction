@@ -68,6 +68,7 @@ export function CashFlowForm() {
     invoices,
     creditCardBalances,
     expensePayments,
+    receivablePayments,
   } = useCashFlowViewData(view.walletIds);
 
   // Someone else's voucher only when their group also shares the Vale-refeição module
@@ -104,6 +105,7 @@ export function CashFlowForm() {
         creditCardBalances,
         invoices,
         expensePayments,
+        receivablePayments,
       }),
     [
       startDate,
@@ -115,6 +117,7 @@ export function CashFlowForm() {
       creditCardBalances,
       invoices,
       expensePayments,
+      receivablePayments,
     ],
   );
 

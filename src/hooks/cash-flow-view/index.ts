@@ -13,6 +13,7 @@ import type { CreditCardRecord } from "@/hooks/credit-card/types";
 import type { CreditCardInvoiceRecord } from "@/hooks/credit-card-invoice/types";
 import type { CreditCardBalanceRecord } from "@/hooks/credit-card-balance/types";
 import type { ExpensePaymentRecord } from "@/hooks/expense-payment/types";
+import type { ReceivablePaymentRecord } from "@/hooks/receivable-payment/types";
 import type {
   CashFlowView,
   CashFlowViewGroup,
@@ -217,6 +218,12 @@ function useCashFlowViewData(walletIds: string[]): UseCashFlowViewDataResult {
     (id) => `/api/cash-flow/expense-payment?wallet_id=${id}`,
     "Failed to load expense payments",
   );
+  const receivablePayments = useJoinedList<ReceivablePaymentRecord>(
+    walletIds,
+    cashFlowKeys.receivablePayments.list,
+    (id) => `/api/cash-flow/receivable-payment?wallet_id=${id}`,
+    "Failed to load receivable payments",
+  );
 
   return {
     receivables,
@@ -226,6 +233,7 @@ function useCashFlowViewData(walletIds: string[]): UseCashFlowViewDataResult {
     invoices,
     creditCardBalances,
     expensePayments,
+    receivablePayments,
   };
 }
 

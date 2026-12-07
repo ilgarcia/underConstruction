@@ -9,6 +9,10 @@ import type {
 import { formatDateShort, toYMD } from "@/helpers/date";
 import { dayInMonth, getPendingRecurring, getUpcomingInvoices } from "@/helpers/invoice";
 import { filterUnpaidExpenses, type ExpensePaymentRef } from "@/helpers/expense-payment";
+import {
+  filterUnreceivedReceivables,
+  type ReceivablePaymentRef,
+} from "@/helpers/receivable-payment";
 import { formatMonthShort, isActiveInMonth, toMonthKey } from "@/helpers/month";
 import type {
   CashFlowEvent,
@@ -31,6 +35,8 @@ interface SimulationInput {
   invoices: CreditCardInvoiceRecord[];
   /** Fixed bills already paid, by reference month: skipped in that month only. */
   expensePayments?: ExpensePaymentRef[];
+  /** Receivables already received, by reference month: skipped in that month only. */
+  receivablePayments?: ReceivablePaymentRef[];
 }
 
 interface DayItem {
@@ -55,7 +61,8 @@ function eventsOnDay<T extends DayItem>(
 
 /**
  * Projects the wallet balance day by day. Fixed bills repeat every month, except in a month they
- * were marked as paid; receivables and extra expenses follow their frequency; each card invoice
+ * were marked as paid; receivables follow their frequency, except in a month they were marked as
+ * received; extra expenses follow their frequency; each card invoice
  * (launched amount + the recurring charges whose day has not passed yet) is paid on its due date,
  * moved to Monday on weekends.
  */
@@ -70,6 +77,7 @@ function simulateCashFlow({
   creditCardBalances,
   invoices,
   expensePayments = [],
+  receivablePayments = [],
 }: SimulationInput): DailyBalance[] {
   const result: DailyBalance[] = [];
   let balance = initialBalance;
@@ -111,7 +119,11 @@ function simulateCashFlow({
 
     const events = [
       ...eventsOnDay(
-        receivables.filter((r) => isActiveInMonth(r, monthKey)),
+        filterUnreceivedReceivables(
+          receivables.filter((r) => isActiveInMonth(r, monthKey)),
+          receivablePayments,
+          monthKey,
+        ),
         date,
         "receivable",
         1,
